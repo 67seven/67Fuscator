@@ -34,11 +34,12 @@ function ProtoSerializer.Serialize(proto)
     end
 
     chunks[#chunks + 1] = packU16(#proto.code)
-    for _, ins in ipairs(proto.code) do
+        for _, ins in ipairs(proto.code) do
         chunks[#chunks + 1] = packU8(ins.op)
         chunks[#chunks + 1] = packU16(ins.a)
         chunks[#chunks + 1] = packU16(ins.b)
-        chunks[#chunks + 1] = packU8(ins.c % 256)
+        chunks[#chunks + 1] = packU16(ins.c)
+        chunks[#chunks + 1] = packU8(0)
     end
 
     chunks[#chunks + 1] = packU16(#proto.protos)
