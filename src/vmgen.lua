@@ -191,6 +191,14 @@ function VMGen.Obfuscate(sourceCode)
     end
 
     local payload = toHex(table.concat(xored))
+    local padLen = math.floor(#rawBytecode * (0.8 + math.random() * 1.2))
+    local padChars = {}
+    local hexChars = "0123456789ABCDEF"
+    for i = 1, padLen * 2 do
+        local idx = math.random(1, 16)
+        padChars[i] = hexChars:sub(idx, idx)
+    end
+    payload = payload .. table.concat(padChars)
     local keyListStr = "{" .. table.concat(keys, ",") .. "}"
 
     local idCounter = 27
@@ -265,7 +273,7 @@ function VMGen.Obfuscate(sourceCode)
         v_pr .. "={" .. v_u8 .. "()," .. v_u8 .. "(),{},{},{},{}}",
         "for i=1," .. v_u16 .. "()do " .. v_pr .. "[3][i]={" .. v_u8 .. "()," .. v_u16 .. "()}end",
         "for i=1," .. v_u16 .. "()do local " .. v_t1 .. "=" .. v_u8 .. "()if " .. v_t1 .. "==1 then local " .. v_t2 .. "=" .. v_u16 .. "()" .. v_pr .. "[4][i]=v(g(" .. v_cc .. ",p,p+" .. v_t2 .. "-1))p=p+" .. v_t2 .. " elseif " .. v_t1 .. "==2 then local " .. v_t2 .. "=" .. v_u16 .. "()" .. v_pr .. "[4][i]=g(" .. v_cc .. ",p,p+" .. v_t2 .. "-1)p=p+" .. v_t2 .. " elseif " .. v_t1 .. "==3 then " .. v_pr .. "[4][i]=(" .. v_u8 .. "()==1)else " .. v_pr .. "[4][i]=nil end end",
-        "for i=1," .. v_u16 .. "()do " .. v_pr .. "[5][i]={" .. v_u8 .. "()," .. v_u16 .. "()," .. v_u16 .. "()," .. v_u8 .. "()}end",
+        "for i=1," .. v_u16 .. "()do " .. v_pr .. "[5][i]={" .. v_u8 .. "()," .. v_u16 .. "()," .. v_u16 .. "()," .. v_u16 .. "()}p=p+1 end",
         "for i=1," .. v_u16 .. "()do " .. v_pr .. "[6][i]=" .. v_readP .. "()end"
     }
     local rp_cff = generateCFF(rp_blocks, v_rp_st)
