@@ -85,7 +85,7 @@ function BytecodeCompiler.Compile(program, ISA)
         return { scope = "global", name = name }
     end
 
-    local compileExpression, compileBlock, compileStatement
+    local compileExpression, compileMultiExpression, compileBlock, compileStatement
 
     compileExpression = function(ctx, expr, dst)
         local savedTop = ctx.top
@@ -195,10 +195,37 @@ function BytecodeCompiler.Compile(program, ISA)
         ctx.top = savedTop
     end
 
-    local function patchJumps(ctx, jumps, target)
-        for _, jmp in ipairs(jumps) do
-            ctx.code[jmp].a = target
+    compileMultiExpression = function(ctx, expr, dstStart, dstCount)
+        local savedTop = ctx.top
+        ensure(ctx, dstStart + dstCount)
+        if (expr.kind == "call" or expr.kind == "methodcall") and dstCount > 1 then
+            local isMethod = (expr.kind == "methodcall")
+            local extra = isMethod and 1 or 0
+            local callBase = alloc(ctx, 1 + extra + #expr.arguments)
+            if isMethod then
+                compileExpression(ctx, expr.object, callBase + 1)
+                local kr = alloc(ctx)
+                emit(ctx, ISA.OP_LOADK, kr, constant(ctx, expr.method))
+                emit(ctx, ISA.OP_GETTABLE, callBase, callBase + 1, kr)
+            else
+                compileExpression(ctx, expr.callee, callBase)
+            end
+            for idx, arg in ipairs(expr.arguments) do
+                compileExpression(ctx, arg, callBase + extra + idx)
+            end
+            emit(ctx, ISA.OP_CALL, callBase, extra + #expr.arguments, dstCount)
+            for i = 0, dstCount - 1 do
+                if callBase + i ~= dstStart + i then
+                    emit(ctx, ISA.OP_MOVE, dstStart + i, callBase + i)
+                end
+            end
+        else
+            compileExpression(ctx, expr, dstStart)
+            for i = 1, dstCount - 1 do
+                emit(ctx, ISA.OP_LOADNIL, dstStart + i)
+            end
         end
+        ctx.top = savedTop
     end
 
     compileStatement = function(ctx, stmt)
@@ -219,11 +246,21 @@ function BytecodeCompiler.Compile(program, ISA)
             local vals = {}
             for i = 1, #stmt.names do
                 vals[i] = alloc(ctx)
-                if stmt.values[i] then
-                    compileExpression(ctx, stmt.values[i], vals[i])
+            end
+            local vi = 1
+            while vi <= #stmt.values do
+                local v = stmt.values[vi]
+                local remainingNames = #stmt.names - vi + 1
+                if vi == #stmt.values and remainingNames > 1 and (v.kind == "call" or v.kind == "methodcall") then
+                    compileMultiExpression(ctx, v, vals[vi], remainingNames)
+                    vi = vi + 1
                 else
-                    emit(ctx, ISA.OP_LOADNIL, vals[i])
+                    compileExpression(ctx, v, vals[vi])
+                    vi = vi + 1
                 end
+            end
+            for i = #stmt.values + 1, #stmt.names do
+                emit(ctx, ISA.OP_LOADNIL, vals[i])
             end
             for i, name in ipairs(stmt.names) do
                 ctx.locals[#ctx.locals + 1] = { name = name, reg = vals[i] }
@@ -235,13 +272,26 @@ function BytecodeCompiler.Compile(program, ISA)
         elseif k == "assign" then
             local savedTop = ctx.top
             local vals = {}
-            for i, v in ipairs(stmt.values) do
+            for i = 1, math.max(#stmt.targets, #stmt.values) do
                 vals[i] = alloc(ctx)
-                compileExpression(ctx, v, vals[i])
+            end
+            local vi = 1
+            while vi <= #stmt.values do
+                local v = stmt.values[vi]
+                local remainingTargets = #stmt.targets - vi + 1
+                if vi == #stmt.values and remainingTargets > 1 and (v.kind == "call" or v.kind == "methodcall") then
+                    compileMultiExpression(ctx, v, vals[vi], remainingTargets)
+                    vi = vi + 1
+                else
+                    compileExpression(ctx, v, vals[vi])
+                    vi = vi + 1
+                end
+            end
+            for i = #stmt.values + 1, #stmt.targets do
+                emit(ctx, ISA.OP_LOADNIL, vals[i])
             end
             for i, t in ipairs(stmt.targets) do
-                local valReg = vals[i] or alloc(ctx)
-                if not vals[i] then emit(ctx, ISA.OP_LOADNIL, valReg) end
+                local valReg = vals[i]
                 if t.kind == "variable" then
                     local v = resolve(ctx, t.name)
                     if v.scope == "local" then emit(ctx, ISA.OP_MOVE, v.reg, valReg)
@@ -263,8 +313,20 @@ function BytecodeCompiler.Compile(program, ISA)
             ctx.top = savedTop
         elseif k == "return" then
             local savedTop = ctx.top
-            local base = alloc(ctx, math.max(1, #stmt.values))
-            for i, v in ipairs(stmt.values) do compileExpression(ctx, v, base + i - 1) end
+            local n = math.max(1, #stmt.values)
+            local base = alloc(ctx, n)
+            local vi = 1
+            while vi <= #stmt.values do
+                local v = stmt.values[vi]
+                local remaining = #stmt.values - vi + 1
+                if vi == #stmt.values and remaining > 1 and (v.kind == "call" or v.kind == "methodcall") then
+                    compileMultiExpression(ctx, v, base + vi - 1, remaining)
+                    vi = vi + 1
+                else
+                    compileExpression(ctx, v, base + vi - 1)
+                    vi = vi + 1
+                end
+            end
             emit(ctx, ISA.OP_RETURN, base, #stmt.values)
             ctx.top = savedTop
         elseif k == "if" then
@@ -293,11 +355,11 @@ function BytecodeCompiler.Compile(program, ISA)
             compileBlock(ctx, stmt.body, true)
             local breaks = table.remove(ctx.breakTargets)
             local continues = table.remove(ctx.continueTargets)
-            patchJumps(ctx, continues, top)
+            for _, jmp in ipairs(continues) do ctx.code[jmp].a = top end
             emit(ctx, ISA.OP_JUMP, top)
             local afterLoop = #ctx.code + 1
             ctx.code[exitJmp].b = afterLoop
-            patchJumps(ctx, breaks, afterLoop)
+            for _, jmp in ipairs(breaks) do ctx.code[jmp].a = afterLoop end
         elseif k == "repeat" then
             local top = #ctx.code + 1
             enterScope(ctx)
@@ -310,8 +372,8 @@ function BytecodeCompiler.Compile(program, ISA)
             compileExpression(ctx, stmt.condition, condR)
             emit(ctx, ISA.OP_JUMPIFNOT, condR, top)
             local afterLoop = #ctx.code + 1
-            patchJumps(ctx, continues, top)
-            patchJumps(ctx, breaks, afterLoop)
+            for _, jmp in ipairs(continues) do ctx.code[jmp].a = top end
+            for _, jmp in ipairs(breaks) do ctx.code[jmp].a = afterLoop end
             leaveScope(ctx)
         elseif k == "numericfor" then
             local savedTop = ctx.top
@@ -332,12 +394,12 @@ function BytecodeCompiler.Compile(program, ISA)
             local breaks = table.remove(ctx.breakTargets)
             local continues = table.remove(ctx.continueTargets)
             local continueTarget = #ctx.code + 1
-            patchJumps(ctx, continues, continueTarget)
+            for _, jmp in ipairs(continues) do ctx.code[jmp].a = continueTarget end
             emit(ctx, ISA.OP_ADD, base + 3, base + 3, base + 2)
             emit(ctx, ISA.OP_JUMP, top)
             local afterLoop = #ctx.code + 1
             ctx.code[exitJmp].b = afterLoop
-            patchJumps(ctx, breaks, afterLoop)
+            for _, jmp in ipairs(breaks) do ctx.code[jmp].a = afterLoop end
             leaveScope(ctx)
             ctx.top = savedTop
         elseif k == "genericfor" then
@@ -382,11 +444,11 @@ function BytecodeCompiler.Compile(program, ISA)
             compileBlock(ctx, stmt.body, true)
             local breaks = table.remove(ctx.breakTargets)
             local continues = table.remove(ctx.continueTargets)
-            patchJumps(ctx, continues, loopTop)
+            for _, jmp in ipairs(continues) do ctx.code[jmp].a = loopTop end
             emit(ctx, ISA.OP_JUMP, loopTop)
             local afterLoop = #ctx.code + 1
             ctx.code[exitJmp].b = afterLoop
-            patchJumps(ctx, breaks, afterLoop)
+            for _, jmp in ipairs(breaks) do ctx.code[jmp].a = afterLoop end
             leaveScope(ctx)
             ctx.top = savedTop
         end
