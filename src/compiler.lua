@@ -248,19 +248,23 @@ function BytecodeCompiler.Compile(program, ISA)
                 vals[i] = alloc(ctx)
             end
             local vi = 1
+            local multiUsed = false
             while vi <= #stmt.values do
                 local v = stmt.values[vi]
                 local remainingNames = #stmt.names - vi + 1
                 if vi == #stmt.values and remainingNames > 1 and (v.kind == "call" or v.kind == "methodcall") then
                     compileMultiExpression(ctx, v, vals[vi], remainingNames)
+                    multiUsed = true
                     vi = vi + 1
                 else
                     compileExpression(ctx, v, vals[vi])
                     vi = vi + 1
                 end
             end
-            for i = #stmt.values + 1, #stmt.names do
-                emit(ctx, ISA.OP_LOADNIL, vals[i])
+            if not multiUsed then
+                for i = #stmt.values + 1, #stmt.names do
+                    emit(ctx, ISA.OP_LOADNIL, vals[i])
+                end
             end
             for i, name in ipairs(stmt.names) do
                 ctx.locals[#ctx.locals + 1] = { name = name, reg = vals[i] }
@@ -276,19 +280,23 @@ function BytecodeCompiler.Compile(program, ISA)
                 vals[i] = alloc(ctx)
             end
             local vi = 1
+            local multiUsed = false
             while vi <= #stmt.values do
                 local v = stmt.values[vi]
                 local remainingTargets = #stmt.targets - vi + 1
                 if vi == #stmt.values and remainingTargets > 1 and (v.kind == "call" or v.kind == "methodcall") then
                     compileMultiExpression(ctx, v, vals[vi], remainingTargets)
+                    multiUsed = true
                     vi = vi + 1
                 else
                     compileExpression(ctx, v, vals[vi])
                     vi = vi + 1
                 end
             end
-            for i = #stmt.values + 1, #stmt.targets do
-                emit(ctx, ISA.OP_LOADNIL, vals[i])
+            if not multiUsed then
+                for i = #stmt.values + 1, #stmt.targets do
+                    emit(ctx, ISA.OP_LOADNIL, vals[i])
+                end
             end
             for i, t in ipairs(stmt.targets) do
                 local valReg = vals[i]
