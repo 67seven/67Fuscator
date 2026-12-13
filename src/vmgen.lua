@@ -191,7 +191,7 @@ function VMGen.Obfuscate(sourceCode)
     end
 
     local payload = toHex(table.concat(xored))
-    local padLen = math.floor(#rawBytecode * (0.8 + math.random() * 1.2))
+    local padLen = math.floor(#rawBytecode * (0.15 + math.random() * 0.25))
     local padChars = {}
     local hexChars = "0123456789ABCDEF"
     for i = 1, padLen * 2 do
@@ -334,6 +334,9 @@ function VMGen.Obfuscate(sourceCode)
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
         v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
         "s=" .. v_readP .. "();o={};t=1;x={};e={};" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=x[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else x[" .. v_t1 .. "]=" .. v_t2 .. " end end",
+        "local _" .. v_t1 .. "=1", "local _" .. v_t1 .. "=2", "local _" .. v_t1 .. "=3", "local _" .. v_t1 .. "=4", "local _" .. v_t1 .. "=5",
+        "local _" .. v_t2 .. "=6", "local _" .. v_t2 .. "=7", "local _" .. v_t2 .. "=8", "local _" .. v_t2 .. "=9", "local _" .. v_t2 .. "=10",
+        "local _" .. v_t3 .. "=11", "local _" .. v_t3 .. "=12", "local _" .. v_t3 .. "=13", "local _" .. v_t3 .. "=14", "local _" .. v_t3 .. "=15",
         "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end"
     }
 
