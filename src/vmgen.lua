@@ -322,6 +322,16 @@ function VMGen.Obfuscate(sourceCode)
         },
         { op = ISA.OP_HALT,      code = "break;" }
     }
+    
+    local fakeCount = math.floor(#payload / 200)
+    if fakeCount > 100 then fakeCount = 100 end
+    if fakeCount < 20 then fakeCount = 20 end
+    for i = 1, fakeCount do
+        table.insert(handlers, {
+            op = 1000 + i,
+            code = "local _" .. v_t1 .. "=" .. i .. ";"
+        })
+    end
 
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
@@ -334,9 +344,6 @@ function VMGen.Obfuscate(sourceCode)
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
         v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
         "s=" .. v_readP .. "();o={};t=1;x={};e={};" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=x[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else x[" .. v_t1 .. "]=" .. v_t2 .. " end end",
-        "local _" .. v_t1 .. "=1", "local _" .. v_t1 .. "=2", "local _" .. v_t1 .. "=3", "local _" .. v_t1 .. "=4", "local _" .. v_t1 .. "=5",
-        "local _" .. v_t2 .. "=6", "local _" .. v_t2 .. "=7", "local _" .. v_t2 .. "=8", "local _" .. v_t2 .. "=9", "local _" .. v_t2 .. "=10",
-        "local _" .. v_t3 .. "=11", "local _" .. v_t3 .. "=12", "local _" .. v_t3 .. "=13", "local _" .. v_t3 .. "=14", "local _" .. v_t3 .. "=15",
         "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end"
     }
 
@@ -344,7 +351,7 @@ function VMGen.Obfuscate(sourceCode)
     local signature = "do return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
-    local header = "--[[\n67Fuscator:tm: obfuscation; Version 1.0.0\n]]\n"
+    local header = "--[[\n67Fuscator:tm: obfuscation; Version 2.1.0\n]]\n"
     return header .. Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
 
