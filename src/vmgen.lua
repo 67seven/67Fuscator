@@ -216,7 +216,6 @@ function VMGen.Obfuscate(sourceCode)
 
     local rawBytecode = ProtoSerializer.Serialize(rootProto)
 
-    -- Single XOR key
     local xorKey = math.random(1, 255)
     local xored = {}
     for i = 1, #rawBytecode do
@@ -239,7 +238,6 @@ function VMGen.Obfuscate(sourceCode)
 
     local payload = lzwCompressUppercase(table.concat(xored))
 
-    -- Runtime XOR key expression: h(k1, k2) - k3 - k4 - k5 == xorKey
     local k3 = math.random(10000, 990000)
     local k4 = math.random(10000, 990000)
     local k5 = math.random(10000, 990000)
@@ -411,6 +409,7 @@ function VMGen.Obfuscate(sourceCode)
     local main_blocks = {
         "y,f,g,q,j,w,m,n,z,v,u,b,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
         "h=function(a,j)local r,v " .. h_cff .. " return v end",
+        "r=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
         v_key .. "=" .. keyExpr .. ";ba=r(a)",
         v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
