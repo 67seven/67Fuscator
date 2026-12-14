@@ -237,22 +237,14 @@ function VMGen.Obfuscate(sourceCode)
         xored[i] = string.char(result)
     end
 
-    -- LZW + base36 payload
     local payload = lzwCompressUppercase(table.concat(xored))
 
-    -- Compute XOR key expression via nested XOR calls (like 77fuscator)
-    local k1 = math.random(100000, 2000000)
-    local k2 = math.random(10000, 900000)
+    -- Runtime XOR key expression: h(k1, k2) - k3 - k4 - k5 == xorKey
     local k3 = math.random(10000, 990000)
-    local k4 = math.random(100000, 990000)
-    local k5 = math.random(100000, 990000)
-    -- Derive constants such that (((k1 XOR k2) - k3) - k4) - k5 == xorKey
-    local targetKey = xorKey
-    -- We want: ((k1 xor k2) - k3 - k4 - k5) == xorKey
-    -- => k1 xor k2 = xorKey + k3 + k4 + k5
-    local sum = targetKey + k3 + k4 + k5
-    -- Pick k2 = random, then k1 = sum xor k2
-    local k2b = k2
+    local k4 = math.random(10000, 990000)
+    local k5 = math.random(10000, 990000)
+    local sum = xorKey + k3 + k4 + k5
+    local k2b = math.random(10000, 900000)
     local k1b = 0
     do
         local a, b, p = sum, k2b, 1
@@ -265,7 +257,7 @@ function VMGen.Obfuscate(sourceCode)
         k1b = res
     end
 
-    local keyExpr = "(((h(h(" .. k1b .. "," .. k2b .. ")-" .. k3 .. ")-" .. k4 .. ")-" .. k5 .. "))"
+    local keyExpr = "h(" .. k1b .. "," .. k2b .. ")-" .. k3 .. "-" .. k4 .. "-" .. k5
 
     local idCounter = 27
     local function nextShortIdent()
@@ -413,8 +405,6 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_PREP_STACKARGS,  code = "local _" .. v_t1 .. "=11;" },
         { op = ISA.OP_PREP_VARARGSIZE, code = "local _" .. v_t1 .. "=12;" },
     }
-
-    -- No fake handlers anymore (removed for 77fuscator match)
 
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
