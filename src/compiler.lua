@@ -58,9 +58,9 @@ function BytecodeCompiler.Compile(program, ISA)
         emit(ctx, ISA.OP_PREP_ARGS, 0, 0, 0)
         emit(ctx, ISA.OP_PREP_CONSTS, 0, 0, 0)
         emit(ctx, ISA.OP_PREP_PROTOS, 0, 0, 0)
-        emit(ctx, ISA.OP_PREP_PARAMS, 0, 0, 0)
-        emit(ctx, ISA.OP_PREP_STACKARGS, 0, 0, 0)
-        emit(ctx, ISA.OP_PREP_VARARGSIZE, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_PARAMS, ctx.numParams, 0, 0)
+        emit(ctx, ISA.OP_PREP_STACKARGS, ctx.numParams, 0, 0)
+        emit(ctx, ISA.OP_PREP_VARARGSIZE, ctx.numParams, 0, 0)
     end
 
     local function emitCall(ctx, callBase, argCount, retCount)
