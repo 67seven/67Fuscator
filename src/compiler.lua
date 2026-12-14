@@ -64,8 +64,8 @@ function BytecodeCompiler.Compile(program, ISA)
     end
 
     local function emitCall(ctx, callBase, argCount, retCount)
-        local b = argCount == 0 and 1 or (argCount == 1 and 2 or argCount + 1)
-        local c = retCount == 0 and 1 or (retCount == 1 and 2 or retCount + 1)
+        local b = argCount
+        local c = retCount
         local variant
         if b > 2 and c > 2 then variant = ISA.OP_CALL_GENERAL
         elseif b == 2 and c > 2 then variant = ISA.OP_CALL_B2
@@ -81,11 +81,10 @@ function BytecodeCompiler.Compile(program, ISA)
     end
 
     local function emitReturn(ctx, base, count)
-        local b = count == 0 and 1 or (count == 1 and 2 or (count == 2 and 3 or count + 2))
+        local b = count
         local variant
-        if b > 3 then variant = ISA.OP_RETURN_GENERAL
+        if b > 2 then variant = ISA.OP_RETURN_GENERAL
         elseif b == 2 then variant = ISA.OP_RETURN_B2
-        elseif b == 3 then variant = ISA.OP_RETURN_B3
         elseif b == 1 then variant = ISA.OP_RETURN_B1
         else variant = ISA.OP_RETURN_GENERAL end
         emit(ctx, variant, base, b, 0)
