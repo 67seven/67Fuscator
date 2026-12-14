@@ -48,6 +48,21 @@ function BytecodeCompiler.Compile(program, ISA)
         return #ctx.code
     end
 
+    local function emitPrep(ctx)
+        emit(ctx, ISA.OP_PREP_ENV, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_TOP, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_LUPVALS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_VARARG, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_PCOUNT, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_STACK, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_ARGS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_CONSTS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_PROTOS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_PARAMS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_STACKARGS, 0, 0, 0)
+        emit(ctx, ISA.OP_PREP_VARARGSIZE, 0, 0, 0)
+    end
+
     local function enterScope(ctx)
         ctx.scopes[#ctx.scopes + 1] = { base = ctx.top, localCount = #ctx.locals }
         return #ctx.scopes
@@ -168,6 +183,7 @@ function BytecodeCompiler.Compile(program, ISA)
                 local r = alloc(child)
                 child.locals[#child.locals + 1] = { name = p, reg = r }
             end
+            emitPrep(child)
             compileBlock(child, expr.body, true)
             emit(child, ISA.OP_RETURN, 0, 0)
             ctx.protos[#ctx.protos + 1] = child
@@ -469,6 +485,7 @@ function BytecodeCompiler.Compile(program, ISA)
     end
 
     local root = newContext(nil)
+    emitPrep(root)
     compileBlock(root, program, true)
     emit(root, ISA.OP_HALT)
     return root
