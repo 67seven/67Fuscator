@@ -63,6 +63,34 @@ function BytecodeCompiler.Compile(program, ISA)
         emit(ctx, ISA.OP_PREP_VARARGSIZE, 0, 0, 0)
     end
 
+    local function emitCall(ctx, callBase, argCount, retCount)
+        local b = argCount == 0 and 1 or (argCount == 1 and 2 or argCount + 1)
+        local c = retCount == 0 and 1 or (retCount == 1 and 2 or retCount + 1)
+        local variant
+        if b > 2 and c > 2 then variant = ISA.OP_CALL_GENERAL
+        elseif b == 2 and c > 2 then variant = ISA.OP_CALL_B2
+        elseif b == 1 and c > 2 then variant = ISA.OP_CALL_B1
+        elseif b > 2 and c == 1 then variant = ISA.OP_CALL_C1
+        elseif b == 2 and c == 1 then variant = ISA.OP_CALL_B2C1
+        elseif b == 1 and c == 1 then variant = ISA.OP_CALL_B1C1
+        elseif b > 2 and c == 2 then variant = ISA.OP_CALL_C2
+        elseif b == 2 and c == 2 then variant = ISA.OP_CALL_B2C2
+        elseif b == 1 and c == 2 then variant = ISA.OP_CALL_B1C2
+        else variant = ISA.OP_CALL_GENERAL end
+        emit(ctx, variant, callBase, b, c)
+    end
+
+    local function emitReturn(ctx, base, count)
+        local b = count == 0 and 1 or (count == 1 and 2 or (count == 2 and 3 or count + 2))
+        local variant
+        if b > 3 then variant = ISA.OP_RETURN_GENERAL
+        elseif b == 2 then variant = ISA.OP_RETURN_B2
+        elseif b == 3 then variant = ISA.OP_RETURN_B3
+        elseif b == 1 then variant = ISA.OP_RETURN_B1
+        else variant = ISA.OP_RETURN_GENERAL end
+        emit(ctx, variant, base, b, 0)
+    end
+
     local function enterScope(ctx)
         ctx.scopes[#ctx.scopes + 1] = { base = ctx.top, localCount = #ctx.locals }
         return #ctx.scopes
@@ -185,9 +213,9 @@ function BytecodeCompiler.Compile(program, ISA)
             end
             emitPrep(child)
             compileBlock(child, expr.body, true)
-            emit(child, ISA.OP_RETURN, 0, 0)
+            emitReturn(child, 0, 0)
             ctx.protos[#ctx.protos + 1] = child
-            emit(ctx, ISA.OP_CLOSURE, dst, #ctx.protos)
+            emit(ctx, ISA.OP_CLOSURE, dst, #ctx.protos, 0)
         elseif k == "call" or k == "methodcall" then
             local isMethod = (k == "methodcall")
             local extra = isMethod and 1 or 0
@@ -203,7 +231,7 @@ function BytecodeCompiler.Compile(program, ISA)
             for idx, arg in ipairs(expr.arguments) do
                 compileExpression(ctx, arg, callBase + extra + idx)
             end
-            emit(ctx, ISA.OP_CALL, callBase, extra + #expr.arguments, 1)
+            emitCall(ctx, callBase, extra + #expr.arguments, 1)
             if callBase ~= dst then
                 emit(ctx, ISA.OP_MOVE, dst, callBase)
             end
@@ -229,7 +257,7 @@ function BytecodeCompiler.Compile(program, ISA)
             for idx, arg in ipairs(expr.arguments) do
                 compileExpression(ctx, arg, callBase + extra + idx)
             end
-            emit(ctx, ISA.OP_CALL, callBase, extra + #expr.arguments, dstCount)
+            emitCall(ctx, callBase, extra + #expr.arguments, dstCount)
             for i = 0, dstCount - 1 do
                 if callBase + i ~= dstStart + i then
                     emit(ctx, ISA.OP_MOVE, dstStart + i, callBase + i)
@@ -351,7 +379,7 @@ function BytecodeCompiler.Compile(program, ISA)
                     vi = vi + 1
                 end
             end
-            emit(ctx, ISA.OP_RETURN, base, #stmt.values)
+            emitReturn(ctx, base, #stmt.values)
             ctx.top = savedTop
         elseif k == "if" then
             local exits = {}
@@ -436,7 +464,7 @@ function BytecodeCompiler.Compile(program, ISA)
                 for idx, arg in ipairs(it.arguments) do
                     compileExpression(ctx, arg, callBase + idx)
                 end
-                emit(ctx, ISA.OP_CALL, callBase, #it.arguments, 3)
+                emitCall(ctx, callBase, #it.arguments, 3)
                 emit(ctx, ISA.OP_MOVE, base, callBase)
                 emit(ctx, ISA.OP_MOVE, base + 1, callBase + 1)
                 emit(ctx, ISA.OP_MOVE, base + 2, callBase + 2)
@@ -457,7 +485,7 @@ function BytecodeCompiler.Compile(program, ISA)
             emit(ctx, ISA.OP_MOVE, callBase, base)
             emit(ctx, ISA.OP_MOVE, callBase + 1, base + 1)
             emit(ctx, ISA.OP_MOVE, callBase + 2, base + 2)
-            emit(ctx, ISA.OP_CALL, callBase, 2, #stmt.names)
+            emitCall(ctx, callBase, 2, #stmt.names)
             emit(ctx, ISA.OP_MOVE, base + 2, callBase)
             local exitJmp = emit(ctx, ISA.OP_JUMPIFNOT, callBase, 0)
             for i, r in ipairs(regs) do
