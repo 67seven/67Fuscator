@@ -8,22 +8,46 @@ local Minifier = require("minifier")
 
 local VMGen = {}
 
-local function bit_xor(a, b)
-    local p, c = 1, 0
-    while a > 0 or b > 0 do
-        local ra, rb = a % 2, b % 2
-        if ra ~= rb then c = c + p end
-        a, b, p = (a - ra) / 2, (b - rb) / 2, p * 2
+local B36_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+local function toBase36(n)
+    if n == 0 then return "0" end
+    local s = ""
+    while n > 0 do
+        local rem = n % 36
+        s = B36_CHARS:sub(rem + 1, rem + 1) .. s
+        n = math.floor(n / 36)
     end
-    return c
+    return s
 end
 
-local function toHex(str)
-    local out = {}
+local function lzwCompressUppercase(str)
+    if #str == 0 then return "" end
+    local dict = {}
+    for i = 0, 255 do dict[string.char(i)] = i end
+    local dictSize = 256
+    local w = ""
+    local codes = {}
     for i = 1, #str do
-        out[i] = string.format("%02X", string.byte(str, i))
+        local c = str:sub(i, i)
+        local wc = w .. c
+        if dict[wc] then
+            w = wc
+        else
+            table.insert(codes, dict[w])
+            dict[wc] = dictSize
+            dictSize = dictSize + 1
+            w = c
+        end
     end
-    return table.concat(out)
+    if w ~= "" then table.insert(codes, dict[w]) end
+    local out = {}
+    for _, code in ipairs(codes) do
+        local b36 = toBase36(code)
+        local len36 = toBase36(#b36)
+        table.insert(out, len36 .. b36)
+    end
+    return table.concat(out):upper()
 end
 
 local function generateCFF(blocks, stateVar)
@@ -170,16 +194,13 @@ function VMGen.Obfuscate(sourceCode)
         OP_LE        = newOp(), OP_JUMP      = newOp(), OP_JUMPIFNOT = newOp(), OP_JUMPIF    = newOp(),
         OP_CLOSURE   = newOp(), OP_CALL      = newOp(), OP_RETURN    = newOp(), OP_CLOSE     = newOp(),
         OP_HALT      = newOp(),
-        -- Prep opcodes
         OP_PREP_ENV        = newOp(), OP_PREP_TOP       = newOp(), OP_PREP_LUPVALS   = newOp(),
         OP_PREP_VARARG     = newOp(), OP_PREP_PCOUNT    = newOp(), OP_PREP_STACK     = newOp(),
         OP_PREP_ARGS       = newOp(), OP_PREP_CONSTS    = newOp(), OP_PREP_PROTOS    = newOp(),
         OP_PREP_PARAMS     = newOp(), OP_PREP_STACKARGS = newOp(), OP_PREP_VARARGSIZE = newOp(),
-        -- Call variants
         OP_CALL_GENERAL    = newOp(), OP_CALL_B2       = newOp(), OP_CALL_B1        = newOp(),
         OP_CALL_C1         = newOp(), OP_CALL_B2C1     = newOp(), OP_CALL_B1C1      = newOp(),
         OP_CALL_C2         = newOp(), OP_CALL_B2C2     = newOp(), OP_CALL_B1C2      = newOp(),
-        -- Return variants
         OP_RETURN_GENERAL  = newOp(), OP_RETURN_B2     = newOp(), OP_RETURN_B3      = newOp(),
         OP_RETURN_B1       = newOp(),
     }
@@ -195,23 +216,30 @@ function VMGen.Obfuscate(sourceCode)
 
     local rawBytecode = ProtoSerializer.Serialize(rootProto)
 
-    local keys = {}
-    for _ = 1, math.random(4, 7) do table.insert(keys, math.random(35, 245)) end
+    -- Single XOR key (like 77fuscator's PrimaryXorKey)
+    local xorKey = math.random(1, 255)
     local xored = {}
     for i = 1, #rawBytecode do
-        xored[i] = string.char(bit_xor(string.byte(rawBytecode, i), keys[(i - 1) % #keys + 1]))
+        local b = string.byte(rawBytecode, i)
+        -- Single-key XOR via bit loop (matches 77fuscator's bi function usage)
+        local a, c, p = b, xorKey, 1
+        local result = 0
+        while a > 0 and c > 0 do
+            local ra, rc = a % 2, c % 2
+            if ra ~= rc then result = result + p end
+            a, c, p = (a - ra) / 2, (c - rc) / 2, p * 2
+        end
+        if a < c then a = c end
+        while a > 0 do
+            local ra = a % 2
+            if ra > 0 then result = result + p end
+            a, p = (a - ra) / 2, p * 2
+        end
+        xored[i] = string.char(result)
     end
 
-    local payload = toHex(table.concat(xored))
-    local padLen = math.floor(#rawBytecode * (0.15 + math.random() * 0.25))
-    local padChars = {}
-    local hexChars = "0123456789ABCDEF"
-    for i = 1, padLen * 2 do
-        local idx = math.random(1, 16)
-        padChars[i] = hexChars:sub(idx, idx)
-    end
-    payload = payload .. table.concat(padChars)
-    local keyListStr = "{" .. table.concat(keys, ",") .. "}"
+    -- LZW + base36 payload (reverted from hex)
+    local payload = lzwCompressUppercase(table.concat(xored))
 
     local idCounter = 27
     local function nextShortIdent()
@@ -290,7 +318,6 @@ function VMGen.Obfuscate(sourceCode)
     }
     local rp_cff = generateCFF(rp_blocks, v_rp_st)
 
-    -- Common handler body snippets
     local callCommon = "local " .. v_t1 .. "=" .. v_unbox .. "(x[" .. v_ins .. "[2]])local " .. v_t2 .. "=" .. v_ins .. "[3]local " .. v_t3 .. "=" .. v_ins .. "[4]"
     local callVM = "if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t,x,e," .. v_ins .. "[2]," .. v_t3 .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i-1]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;x=" .. v_bc .. ";e=" .. v_t1 .. "[3]"
     local callC = "else local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;local " .. v_bd .. "={" .. v_t1 .. "(z(" .. v_bc .. ",1," .. v_t2 .. "))}for i=1," .. v_t3 .. " do " .. v_setreg .. "(" .. v_ins .. "[2]+i-1," .. v_bd .. "[i])end end;"
@@ -332,7 +359,6 @@ function VMGen.Obfuscate(sourceCode)
             op = ISA.OP_CLOSURE,
             code = "local " .. v_t1 .. "=s[6][" .. v_ins .. "[3]]local " .. v_t2 .. "={}for i=1,#" .. v_t1 .. "[3]do local " .. v_t3 .. "=" .. v_t1 .. "[3][i]if " .. v_t3 .. "[1]==1 then local " .. v_bc .. "=x[" .. v_t3 .. "[2]]if b(" .. v_bc .. ")~='table'or " .. v_bc .. "[1]~=l then " .. v_bc .. "={l," .. v_bc .. "}x[" .. v_t3 .. "[2]]=" .. v_bc .. " end;" .. v_t2 .. "[i]=" .. v_bc .. " else " .. v_t2 .. "[i]=e[" .. v_t3 .. "[2]]end end;" .. v_setreg .. "(" .. v_ins .. "[2],{k," .. v_t1 .. "," .. v_t2 .. "});"
         },
-        -- Call variants
         { op = ISA.OP_CALL_GENERAL, code = callCommon .. callVM .. callC },
         { op = ISA.OP_CALL_B2,      code = callCommon .. callVM .. callC },
         { op = ISA.OP_CALL_B1,      code = callCommon .. callVM .. callC },
@@ -342,13 +368,11 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_CALL_C2,      code = callCommon .. callVM .. callC },
         { op = ISA.OP_CALL_B2C2,    code = callCommon .. callVM .. callC },
         { op = ISA.OP_CALL_B1C2,    code = callCommon .. callVM .. callC },
-        -- Return variants
         { op = ISA.OP_RETURN_GENERAL, code = retCommon .. retReturn },
         { op = ISA.OP_RETURN_B2,      code = retCommon .. retReturn },
         { op = ISA.OP_RETURN_B3,      code = retCommon .. retReturn },
         { op = ISA.OP_RETURN_B1,      code = retCommon .. retReturn },
         { op = ISA.OP_HALT,      code = "break;" },
-        -- Prep opcodes (no-ops)
         { op = ISA.OP_PREP_ENV,        code = "local _" .. v_t1 .. "=1;" },
         { op = ISA.OP_PREP_TOP,        code = "local _" .. v_t1 .. "=2;" },
         { op = ISA.OP_PREP_LUPVALS,    code = "local _" .. v_t1 .. "=3;" },
@@ -378,9 +402,9 @@ function VMGen.Obfuscate(sourceCode)
     local main_blocks = {
         "y,f,g,q,j,w,m,n,z,v,u,b,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
         "h=function(a,j)local r,v " .. h_cff .. " return v end",
-        "r=function(" .. v_bc .. ")local " .. v_be .. "={}for i=1,#" .. v_bc .. ",2 do " .. v_be .. "[#" .. v_be .. "+1]=f(v(g(" .. v_bc .. ",i,i+1),16))end return q(" .. v_be .. ") end",
+        "r=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
         "ba=r(a)",
-        v_ca .. "=" .. keyListStr .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "[(i-1)%#" .. v_ca .. "+1]))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
+        v_ca .. "=" .. xorKey .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
         v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
         "s=" .. v_readP .. "();o={};t=1;x={};e={};" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=x[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else x[" .. v_t1 .. "]=" .. v_t2 .. " end end",
@@ -388,10 +412,10 @@ function VMGen.Obfuscate(sourceCode)
     }
 
     local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. " " .. generateCFF(main_blocks, v_state)
-    local signature = "do return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba "
+    local signature = "do local a=[[67Fuscator 1.0.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo=0 "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
-    local header = "--[[\n67Fuscator:tm: obfuscation; Version 2.0.0\n]]\n"
+    local header = ""
     return header .. Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
 
