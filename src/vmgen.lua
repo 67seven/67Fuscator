@@ -311,7 +311,6 @@ function VMGen.Obfuscate(sourceCode)
     }
     local rp_cff = generateCFF(rp_blocks, v_rp_st)
 
-    -- Handlers using Prep locals directly (Env, Const, Proto, Stk, etc.)
     local callCommon = "local " .. v_t1 .. "=" .. v_unbox .. "(Stk[" .. v_ins .. "[2]])local " .. v_t2 .. "=" .. v_ins .. "[3]local " .. v_t3 .. "=" .. v_ins .. "[4]"
     local callVM = "if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t,Stk,e," .. v_ins .. "[2]," .. v_t3 .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i-1]=" .. v_unbox .. "(Stk[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;Stk=" .. v_bc .. ";e=" .. v_t1 .. "[3]"
     local callC = "else local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(Stk[" .. v_ins .. "[2]+i])end;local " .. v_bd .. "={" .. v_t1 .. "(z(" .. v_bc .. ",1," .. v_t2 .. "))}for i=1," .. v_t3 .. " do " .. v_setreg .. "(" .. v_ins .. "[2]+i-1," .. v_bd .. "[i])end end;"
@@ -393,7 +392,7 @@ function VMGen.Obfuscate(sourceCode)
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
         v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
         "s=" .. v_readP .. "();o={};t=1;Stk={};e={};Env=w;Top=-1;Lupvals={};Vararg={};PCount=0;Args={};Const=s[4];Proto=s[6];Params=0;" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=Stk[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else Stk[" .. v_t1 .. "]=" .. v_t2 .. " end end",
-        "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end"
+        "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1];print('OP'," .. v_op .. ");" .. dispatchTree .. " end"
     }
 
     local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. "," .. v_key .. ",Env,Top,Lupvals,Vararg,PCount,Stk,Args,Const,Proto,Params " .. generateCFF(main_blocks, v_state)
