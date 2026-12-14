@@ -216,12 +216,11 @@ function VMGen.Obfuscate(sourceCode)
 
     local rawBytecode = ProtoSerializer.Serialize(rootProto)
 
-    -- Single XOR key (like 77fuscator's PrimaryXorKey)
+    -- Single XOR key
     local xorKey = math.random(1, 255)
     local xored = {}
     for i = 1, #rawBytecode do
         local b = string.byte(rawBytecode, i)
-        -- Single-key XOR via bit loop (matches 77fuscator's bi function usage)
         local a, c, p = b, xorKey, 1
         local result = 0
         while a > 0 and c > 0 do
@@ -238,8 +237,35 @@ function VMGen.Obfuscate(sourceCode)
         xored[i] = string.char(result)
     end
 
-    -- LZW + base36 payload (reverted from hex)
+    -- LZW + base36 payload
     local payload = lzwCompressUppercase(table.concat(xored))
+
+    -- Compute XOR key expression via nested XOR calls (like 77fuscator)
+    local k1 = math.random(100000, 2000000)
+    local k2 = math.random(10000, 900000)
+    local k3 = math.random(10000, 990000)
+    local k4 = math.random(100000, 990000)
+    local k5 = math.random(100000, 990000)
+    -- Derive constants such that (((k1 XOR k2) - k3) - k4) - k5 == xorKey
+    local targetKey = xorKey
+    -- We want: ((k1 xor k2) - k3 - k4 - k5) == xorKey
+    -- => k1 xor k2 = xorKey + k3 + k4 + k5
+    local sum = targetKey + k3 + k4 + k5
+    -- Pick k2 = random, then k1 = sum xor k2
+    local k2b = k2
+    local k1b = 0
+    do
+        local a, b, p = sum, k2b, 1
+        local res = 0
+        while a > 0 or b > 0 do
+            local ra, rb = a % 2, b % 2
+            if ra ~= rb then res = res + p end
+            a, b, p = (a - ra) / 2, (b - rb) / 2, p * 2
+        end
+        k1b = res
+    end
+
+    local keyExpr = "(((h(h(" .. k1b .. "," .. k2b .. ")-" .. k3 .. ")-" .. k4 .. ")-" .. k5 .. "))"
 
     local idCounter = 27
     local function nextShortIdent()
@@ -285,6 +311,7 @@ function VMGen.Obfuscate(sourceCode)
     local v_t1       = nextShortIdent()
     local v_t2       = nextShortIdent()
     local v_t3       = nextShortIdent()
+    local v_key      = nextShortIdent()
 
     local bd_blocks = {
         "if " .. v_bg .. ">#" .. v_bc .. " then return nil end " .. v_bl .. "=v(g(" .. v_bc .. "," .. v_bg .. "," .. v_bg .. "),36)if not " .. v_bl .. " then return nil end",
@@ -387,36 +414,26 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_PREP_VARARGSIZE, code = "local _" .. v_t1 .. "=12;" },
     }
 
-    local fakeCount = math.floor(#payload / 200)
-    if fakeCount > 100 then fakeCount = 100 end
-    if fakeCount < 20 then fakeCount = 20 end
-    for i = 1, fakeCount do
-        table.insert(handlers, {
-            op = 10000 + i,
-            code = "local _" .. v_t1 .. "=" .. i .. ";"
-        })
-    end
+    -- No fake handlers anymore (removed for 77fuscator match)
 
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
     local main_blocks = {
         "y,f,g,q,j,w,m,n,z,v,u,b,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
         "h=function(a,j)local r,v " .. h_cff .. " return v end",
-        "r=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
-        "ba=r(a)",
-        v_ca .. "=" .. xorKey .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
+        v_key .. "=" .. keyExpr .. ";ba=r(a)",
+        v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
         v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
         v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
         "s=" .. v_readP .. "();o={};t=1;x={};e={};" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=x[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else x[" .. v_t1 .. "]=" .. v_t2 .. " end end",
         "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end"
     }
 
-    local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. " " .. generateCFF(main_blocks, v_state)
+    local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. "," .. v_key .. " " .. generateCFF(main_blocks, v_state)
     local signature = "do local a=[[67Fuscator 1.0.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo=0 "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
-    local header = ""
-    return header .. Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
+    return Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
 
 return VMGen
