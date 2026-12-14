@@ -175,6 +175,13 @@ function VMGen.Obfuscate(sourceCode)
         OP_PREP_VARARG     = newOp(), OP_PREP_PCOUNT    = newOp(), OP_PREP_STACK     = newOp(),
         OP_PREP_ARGS       = newOp(), OP_PREP_CONSTS    = newOp(), OP_PREP_PROTOS    = newOp(),
         OP_PREP_PARAMS     = newOp(), OP_PREP_STACKARGS = newOp(), OP_PREP_VARARGSIZE = newOp(),
+        -- Call variants
+        OP_CALL_GENERAL    = newOp(), OP_CALL_B2       = newOp(), OP_CALL_B1        = newOp(),
+        OP_CALL_C1         = newOp(), OP_CALL_B2C1     = newOp(), OP_CALL_B1C1      = newOp(),
+        OP_CALL_C2         = newOp(), OP_CALL_B2C2     = newOp(), OP_CALL_B1C2      = newOp(),
+        -- Return variants
+        OP_RETURN_GENERAL  = newOp(), OP_RETURN_B2     = newOp(), OP_RETURN_B3      = newOp(),
+        OP_RETURN_B1       = newOp(),
     }
 
     local fullSource = ANTI_TAMPER_SOURCE .. "\n" .. sourceCode
@@ -283,6 +290,14 @@ function VMGen.Obfuscate(sourceCode)
     }
     local rp_cff = generateCFF(rp_blocks, v_rp_st)
 
+    -- Common handler body snippets
+    local callCommon = "local " .. v_t1 .. "=" .. v_unbox .. "(x[" .. v_ins .. "[2]])local " .. v_t2 .. "=" .. v_ins .. "[3]local " .. v_t3 .. "=" .. v_ins .. "[4]"
+    local callVM = "if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t,x,e," .. v_ins .. "[2]," .. v_t3 .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i-1]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;x=" .. v_bc .. ";e=" .. v_t1 .. "[3]"
+    local callC = "else local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;local " .. v_bd .. "={" .. v_t1 .. "(z(" .. v_bc .. ",1," .. v_t2 .. "))}for i=1," .. v_t3 .. " do " .. v_setreg .. "(" .. v_ins .. "[2]+i-1," .. v_bd .. "[i])end end;"
+
+    local retCommon = "local " .. v_t1 .. "={}for i=1," .. v_ins .. "[3]do " .. v_t1 .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i-1])end;"
+    local retReturn = "if #o==0 then do return z(" .. v_t1 .. ",1," .. v_ins .. "[3])end else local " .. v_t2 .. "=o[#o]o[#o]=nil;s=" .. v_t2 .. "[1]t=" .. v_t2 .. "[2]x=" .. v_t2 .. "[3]e=" .. v_t2 .. "[4]for i=1," .. v_t2 .. "[6]do " .. v_setreg .. "(" .. v_t2 .. "[5]+i-1," .. v_t1 .. "[i])end end;"
+
     local handlers = {
         { op = ISA.OP_LOADK,     code = v_setreg .. "(" .. v_ins .. "[2],s[4][" .. v_ins .. "[3]]);" },
         { op = ISA.OP_LOADBOOL,  code = v_setreg .. "(" .. v_ins .. "[2]," .. v_ins .. "[3]~=0);" },
@@ -317,16 +332,23 @@ function VMGen.Obfuscate(sourceCode)
             op = ISA.OP_CLOSURE,
             code = "local " .. v_t1 .. "=s[6][" .. v_ins .. "[3]]local " .. v_t2 .. "={}for i=1,#" .. v_t1 .. "[3]do local " .. v_t3 .. "=" .. v_t1 .. "[3][i]if " .. v_t3 .. "[1]==1 then local " .. v_bc .. "=x[" .. v_t3 .. "[2]]if b(" .. v_bc .. ")~='table'or " .. v_bc .. "[1]~=l then " .. v_bc .. "={l," .. v_bc .. "}x[" .. v_t3 .. "[2]]=" .. v_bc .. " end;" .. v_t2 .. "[i]=" .. v_bc .. " else " .. v_t2 .. "[i]=e[" .. v_t3 .. "[2]]end end;" .. v_setreg .. "(" .. v_ins .. "[2],{k," .. v_t1 .. "," .. v_t2 .. "});"
         },
-        {
-            op = ISA.OP_CALL,
-            code = "local " .. v_t1 .. "=" .. v_unbox .. "(x[" .. v_ins .. "[2]])local " .. v_t2 .. "=" .. v_ins .. "[3]local " .. v_t3 .. "=" .. v_ins .. "[4]if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t,x,e," .. v_ins .. "[2]," .. v_t3 .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i-1]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;x=" .. v_bc .. ";e=" .. v_t1 .. "[3]else local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i])end;local " .. v_bd .. "={" .. v_t1 .. "(z(" .. v_bc .. ",1," .. v_t2 .. "))}for i=1," .. v_t3 .. " do " .. v_setreg .. "(" .. v_ins .. "[2]+i-1," .. v_bd .. "[i])end end;"
-        },
-        {
-            op = ISA.OP_RETURN,
-            code = "local " .. v_t1 .. "={}for i=1," .. v_ins .. "[3]do " .. v_t1 .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i-1])end;if #o==0 then do return z(" .. v_t1 .. ",1," .. v_ins .. "[3])end else local " .. v_t2 .. "=o[#o]o[#o]=nil;s=" .. v_t2 .. "[1]t=" .. v_t2 .. "[2]x=" .. v_t2 .. "[3]e=" .. v_t2 .. "[4]for i=1," .. v_t2 .. "[6]do " .. v_setreg .. "(" .. v_t2 .. "[5]+i-1," .. v_t1 .. "[i])end end;"
-        },
+        -- Call variants
+        { op = ISA.OP_CALL_GENERAL, code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B2,      code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B1,      code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_C1,      code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B2C1,    code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B1C1,    code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_C2,      code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B2C2,    code = callCommon .. callVM .. callC },
+        { op = ISA.OP_CALL_B1C2,    code = callCommon .. callVM .. callC },
+        -- Return variants
+        { op = ISA.OP_RETURN_GENERAL, code = retCommon .. retReturn },
+        { op = ISA.OP_RETURN_B2,      code = retCommon .. retReturn },
+        { op = ISA.OP_RETURN_B3,      code = retCommon .. retReturn },
+        { op = ISA.OP_RETURN_B1,      code = retCommon .. retReturn },
         { op = ISA.OP_HALT,      code = "break;" },
-        -- Prep opcodes (no-ops in this VM)
+        -- Prep opcodes (no-ops)
         { op = ISA.OP_PREP_ENV,        code = "local _" .. v_t1 .. "=1;" },
         { op = ISA.OP_PREP_TOP,        code = "local _" .. v_t1 .. "=2;" },
         { op = ISA.OP_PREP_LUPVALS,    code = "local _" .. v_t1 .. "=3;" },
@@ -339,37 +361,6 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_PREP_PARAMS,     code = "local _" .. v_t1 .. "=10;" },
         { op = ISA.OP_PREP_STACKARGS,  code = "local _" .. v_t1 .. "=11;" },
         { op = ISA.OP_PREP_VARARGSIZE, code = "local _" .. v_t1 .. "=12;" },
-        -- B/C/BC variants for arithmetic/comparison (share same handler body as base)
-        { op = ISA.OP_ADD + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_ADD + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_ADD + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_SUB + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_SUB + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_SUB + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MUL + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MUL + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MUL + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_DIV + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_DIV + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_DIV + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MOD + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MOD + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_MOD + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_POW + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_POW + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_POW + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_CONCAT + 1000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
-        { op = ISA.OP_CONCAT + 2000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
-        { op = ISA.OP_CONCAT + 3000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
-        { op = ISA.OP_EQ + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_EQ + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_EQ + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LT + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LT + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LT + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LE + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LE + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
-        { op = ISA.OP_LE + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
     }
 
     local fakeCount = math.floor(#payload / 200)
@@ -400,7 +391,7 @@ function VMGen.Obfuscate(sourceCode)
     local signature = "do return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
-    local header = "--[[\n67Fuscator:tm: obfuscation; Version 1.0.0\n]]\n"
+    local header = "--[[\n67Fuscator:tm: obfuscation; Version 2.0.0\n]]\n"
     return header .. Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
 
