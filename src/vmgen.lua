@@ -169,7 +169,12 @@ function VMGen.Obfuscate(sourceCode)
         OP_UNM       = newOp(), OP_LEN       = newOp(), OP_EQ        = newOp(), OP_LT        = newOp(),
         OP_LE        = newOp(), OP_JUMP      = newOp(), OP_JUMPIFNOT = newOp(), OP_JUMPIF    = newOp(),
         OP_CLOSURE   = newOp(), OP_CALL      = newOp(), OP_RETURN    = newOp(), OP_CLOSE     = newOp(),
-        OP_HALT      = newOp()
+        OP_HALT      = newOp(),
+        -- Prep opcodes
+        OP_PREP_ENV        = newOp(), OP_PREP_TOP       = newOp(), OP_PREP_LUPVALS   = newOp(),
+        OP_PREP_VARARG     = newOp(), OP_PREP_PCOUNT    = newOp(), OP_PREP_STACK     = newOp(),
+        OP_PREP_ARGS       = newOp(), OP_PREP_CONSTS    = newOp(), OP_PREP_PROTOS    = newOp(),
+        OP_PREP_PARAMS     = newOp(), OP_PREP_STACKARGS = newOp(), OP_PREP_VARARGSIZE = newOp(),
     }
 
     local fullSource = ANTI_TAMPER_SOURCE .. "\n" .. sourceCode
@@ -320,15 +325,59 @@ function VMGen.Obfuscate(sourceCode)
             op = ISA.OP_RETURN,
             code = "local " .. v_t1 .. "={}for i=1," .. v_ins .. "[3]do " .. v_t1 .. "[i]=" .. v_unbox .. "(x[" .. v_ins .. "[2]+i-1])end;if #o==0 then do return z(" .. v_t1 .. ",1," .. v_ins .. "[3])end else local " .. v_t2 .. "=o[#o]o[#o]=nil;s=" .. v_t2 .. "[1]t=" .. v_t2 .. "[2]x=" .. v_t2 .. "[3]e=" .. v_t2 .. "[4]for i=1," .. v_t2 .. "[6]do " .. v_setreg .. "(" .. v_t2 .. "[5]+i-1," .. v_t1 .. "[i])end end;"
         },
-        { op = ISA.OP_HALT,      code = "break;" }
+        { op = ISA.OP_HALT,      code = "break;" },
+        -- Prep opcodes (no-ops in this VM)
+        { op = ISA.OP_PREP_ENV,        code = "local _" .. v_t1 .. "=1;" },
+        { op = ISA.OP_PREP_TOP,        code = "local _" .. v_t1 .. "=2;" },
+        { op = ISA.OP_PREP_LUPVALS,    code = "local _" .. v_t1 .. "=3;" },
+        { op = ISA.OP_PREP_VARARG,     code = "local _" .. v_t1 .. "=4;" },
+        { op = ISA.OP_PREP_PCOUNT,     code = "local _" .. v_t1 .. "=5;" },
+        { op = ISA.OP_PREP_STACK,      code = "local _" .. v_t1 .. "=6;" },
+        { op = ISA.OP_PREP_ARGS,       code = "local _" .. v_t1 .. "=7;" },
+        { op = ISA.OP_PREP_CONSTS,     code = "local _" .. v_t1 .. "=8;" },
+        { op = ISA.OP_PREP_PROTOS,     code = "local _" .. v_t1 .. "=9;" },
+        { op = ISA.OP_PREP_PARAMS,     code = "local _" .. v_t1 .. "=10;" },
+        { op = ISA.OP_PREP_STACKARGS,  code = "local _" .. v_t1 .. "=11;" },
+        { op = ISA.OP_PREP_VARARGSIZE, code = "local _" .. v_t1 .. "=12;" },
+        -- B/C/BC variants for arithmetic/comparison (share same handler body as base)
+        { op = ISA.OP_ADD + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_ADD + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_ADD + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])+" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_SUB + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_SUB + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_SUB + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])-" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MUL + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MUL + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MUL + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])*" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_DIV + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_DIV + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_DIV + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])/" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MOD + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MOD + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_MOD + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])%" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_POW + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_POW + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_POW + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])^" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_CONCAT + 1000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
+        { op = ISA.OP_CONCAT + 2000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
+        { op = ISA.OP_CONCAT + 3000, code = v_setreg .. "(" .. v_ins .. "[2],c(" .. v_unbox .. "(x[" .. v_ins .. "[3]]))..c(" .. v_unbox .. "(x[" .. v_ins .. "[4]])));" },
+        { op = ISA.OP_EQ + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_EQ + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_EQ + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])==" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LT + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LT + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LT + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LE + 1000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LE + 2000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
+        { op = ISA.OP_LE + 3000, code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(x[" .. v_ins .. "[3]])<=" .. v_unbox .. "(x[" .. v_ins .. "[4]]));" },
     }
-    
+
     local fakeCount = math.floor(#payload / 200)
     if fakeCount > 100 then fakeCount = 100 end
     if fakeCount < 20 then fakeCount = 20 end
     for i = 1, fakeCount do
         table.insert(handlers, {
-            op = 1000 + i,
+            op = 10000 + i,
             code = "local _" .. v_t1 .. "=" .. i .. ";"
         })
     end
@@ -351,7 +400,7 @@ function VMGen.Obfuscate(sourceCode)
     local signature = "do return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
-    local header = "--[[\n67Fuscator:tm: obfuscation; Version 2.1.0\n]]\n"
+    local header = "--[[\n67Fuscator:tm: obfuscation; Version 1.0.0\n]]\n"
     return header .. Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
 
