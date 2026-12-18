@@ -1,6 +1,9 @@
 local BytecodeCompiler = {}
 
 function BytecodeCompiler.Compile(program, ISA)
+    local Lexer = require("lexer")
+    local Parser = require("parser")
+
     local function newContext(parent)
         return {
             parent = parent,
@@ -133,7 +136,15 @@ function BytecodeCompiler.Compile(program, ISA)
         local savedTop = ctx.top
         ensure(ctx, dst + 1)
         local k = expr.kind
-        if k == "group" then
+        if k == "raw" then
+            -- Re-parse the raw code and compile it as a statement
+            -- (raw nodes are always expressions here, so we wrap in return)
+            local tokens = Lexer.Tokenize("return " .. expr.code)
+            local subAst = Parser.Parse(tokens)
+            if subAst[1] and subAst[1].kind == "return" and subAst[1].values[1] then
+                compileExpression(ctx, subAst[1].values[1], dst)
+            end
+        elseif k == "group" then
             compileExpression(ctx, expr.expression, dst)
         elseif k == "number" or k == "string" then
             emit(ctx, ISA.OP_LOADK, dst, constant(ctx, expr.value))
@@ -273,7 +284,13 @@ function BytecodeCompiler.Compile(program, ISA)
 
     compileStatement = function(ctx, stmt)
         local k = stmt.kind
-        if k == "block" then
+        if k == "raw" then
+            local tokens = Lexer.Tokenize(stmt.code)
+            local subAst = Parser.Parse(tokens)
+            for _, s in ipairs(subAst) do
+                compileStatement(ctx, s)
+            end
+        elseif k == "block" then
             compileBlock(ctx, stmt.body, true)
         elseif k == "break" then
             local jmp = emit(ctx, ISA.OP_JUMP, 0)
