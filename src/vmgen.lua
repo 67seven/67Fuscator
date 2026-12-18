@@ -413,7 +413,7 @@ function VMGen.Obfuscate(sourceCode)
     }
 
     local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. "," .. v_key .. "," .. v_env .. "," .. v_top .. "," .. v_lupvals .. "," .. v_vararg .. "," .. v_pcount .. "," .. v_stk .. "," .. v_args .. "," .. v_const .. "," .. v_proto .. "," .. v_params .. " " .. generateCFF(main_blocks, v_state)
-    local signature = "do local a=[[67Fuscator 1.0.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo=0 "
+    local signature = "do local a=[[67Fuscator 1.6.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo=0 "
     local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
 
     return Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
