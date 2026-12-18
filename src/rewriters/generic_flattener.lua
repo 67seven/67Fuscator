@@ -4,6 +4,10 @@ local GenericFlattener = {}
 
 local created = 0
 
+-- Forward declarations
+local emitStmt, emitBody, emitExpr
+local rewriteStmt, rewriteBlock
+
 local function fixStatement(stmt)
     if stmt.kind == "local" then
         local targets = {}
@@ -49,7 +53,6 @@ local function collectLocals(body)
     return list
 end
 
--- Check whether a body contains a break/continue that would be mis-scoped
 local function containsBreakOrContinue(body)
     for _, stmt in ipairs(body) do
         if stmt.kind == "break" or stmt.kind == "continue" then
@@ -68,7 +71,6 @@ local function containsBreakOrContinue(body)
     return false
 end
 
--- Check whether a body contains a return (return exits the enclosing function, so flattening is safe only at function top level)
 local function containsReturn(body)
     for _, stmt in ipairs(body) do
         if stmt.kind == "return" then
@@ -87,7 +89,7 @@ local function containsReturn(body)
     return false
 end
 
-local function emitBody(body)
+emitBody = function(body)
     local parts = {}
     for _, s in ipairs(body) do
         parts[#parts + 1] = emitStmt(s)
@@ -95,7 +97,7 @@ local function emitBody(body)
     return table.concat(parts, ";")
 end
 
-local function emitStmt(stmt)
+emitStmt = function(stmt)
     local k = stmt.kind
     if k == "block" then
         return "do " .. emitBody(stmt.body) .. " end"
@@ -155,7 +157,7 @@ local function emitStmt(stmt)
     return "-- unsupported stmt: " .. tostring(k)
 end
 
-local function emitExpr(expr)
+emitExpr = function(expr)
     if not expr or type(expr) ~= "table" then return tostring(expr) end
     local k = expr.kind
     if k == "raw" then
@@ -203,7 +205,6 @@ local function emitExpr(expr)
     return "-- unsupported expr: " .. tostring(k)
 end
 
--- The actual flattener
 local function flattenBody(body)
     if #body < 2 then
         return body
@@ -243,7 +244,7 @@ local function flattenBody(body)
     return { { kind = "raw", code = localDecl .. "; " .. whileLoop } }
 end
 
-local function rewriteBlock(body)
+rewriteBlock = function(body)
     local newBody = {}
     for i, stmt in ipairs(body) do
         newBody[i] = rewriteStmt(stmt)
@@ -251,7 +252,7 @@ local function rewriteBlock(body)
     return flattenBody(newBody)
 end
 
-local function rewriteStmt(stmt)
+rewriteStmt = function(stmt)
     if stmt.kind == "block" then
         stmt.body = rewriteBlock(stmt.body)
     elseif stmt.kind == "if" then
