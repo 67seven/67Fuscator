@@ -1,5 +1,7 @@
 local CFRewriter = {}
 
+local rewriteStmt, rewriteStmtList, rewriteBinary
+
 local function wrap(stmt)
     return { kind = "block", body = { stmt } }
 end
@@ -8,7 +10,7 @@ local function wrapRepeat(stmt)
     return { kind = "repeat", body = { stmt }, condition = { kind = "boolean", value = true } }
 end
 
-local function rewriteBinary(expr)
+rewriteBinary = function(expr)
     if not expr or type(expr) ~= "table" then return expr end
     if expr.kind == "binary" then
         expr.left = rewriteBinary(expr.left)
@@ -58,7 +60,7 @@ local function rewriteBinary(expr)
     return expr
 end
 
-local function rewriteStmt(stmt)
+rewriteStmt = function(stmt)
     if stmt.kind == "block" then
         stmt.body = rewriteStmtList(stmt.body)
     elseif stmt.kind == "local" then
@@ -96,7 +98,7 @@ local function rewriteStmt(stmt)
     return stmt
 end
 
-local function rewriteStmtList(body)
+rewriteStmtList = function(body)
     local out = {}
     local i = 1
     while i <= #body do
