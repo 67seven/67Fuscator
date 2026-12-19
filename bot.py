@@ -1,97 +1,241 @@
+
 import discord
-from discord import app_commands
+from discord.ext import commands
 import subprocess
 import os
 import uuid
 import asyncio
+import secrets
+import string
+import re
 
-TOKEN = "discord bot token"
+TOKEN = "YOUR_BOT_TOKEN_HERE"
+
 OBF_DIR = "/data/data/com.termux/files/home/67Fuscator"
 LUA = "lua5.1"
+
 TIMEOUT = 120
-MAX_INPUT_BYTES = 2 * 1024 * 1024
+MAX_INPUT_BYTES = 5 * 1024 * 1024
+MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 
 intents = discord.Intents.default()
-client = discord.Client(intents=intents)
-tree = app_commands.CommandTree(client)
+intents.message_content = True
+
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+TimesUsed = 0
 
 
-@tree.command(name="obfuscate", description="Obfuscate a Lua script")
-@app_commands.describe(file="Lua file to obfuscate", mode="obfuscate or minify")
-@app_commands.choices(mode=[
-    app_commands.Choice(name="Obfuscate", value="obfuscate"),
-    app_commands.Choice(name="Minify", value="minify"),
-])
-async def obfuscate(
-    interaction: discord.Interaction,
-    file: discord.Attachment,
-    mode: app_commands.Choice[str] = None
-):
-    await interaction.response.defer()
-    mode_value = mode.value if mode else "obfuscate"
+def random_string(length):
+    chars = string.ascii_uppercase + string.digits
+    return ''.join(secrets.choice(chars) for _ in range(length))
 
-    if file.size > MAX_INPUT_BYTES:
-        await interaction.followup.send(
-            f"❌ File too large ({file.size} bytes). Max {MAX_INPUT_BYTES}."
+
+def extract_lua(content):
+    content = re.sub(
+        r"^!obf(?:fuscate)?\s*",
+        "",
+        content,
+        count=1,
+        flags=re.IGNORECASE
+    )
+
+    match = re.search(
+        r"```(?:lua)?\s*\n(.*?)```",
+        content,
+        flags=re.IGNORECASE | re.DOTALL
+    )
+
+    if match:
+        return match.group(1)
+
+    return None
+
+
+@bot.event
+async def on_ready():
+    print(f"Logged in as {bot.user} (id={bot.user.id})")
+    print("Bot is ready!")
+
+
+@bot.event
+async def on_message(message):
+    global TimesUsed
+
+    if message.author.bot:
+        return
+
+    content = message.content.strip()
+
+    if not content.startswith("!"):
+        return
+
+    parts = content.split(maxsplit=1)
+    command = parts[0].lower()
+
+    if command not in ("!obf", "!obfuscate"):
+        await message.channel.send("No.")
+        return
+
+    # Obfuscate is always the default mode
+    mode = "obfuscate"
+
+    lua_content = None
+
+    # Get Lua source from attachment or code block
+    if message.attachments:
+        attachment = message.attachments[0]
+
+        if attachment.size > MAX_INPUT_BYTES:
+            await message.channel.send(
+                "File is too big! Maximum size is 5 MB."
+            )
+            return
+
+        if not attachment.filename.lower().endswith(".lua"):
+            await message.channel.send(
+                "Please upload a valid .lua file."
+            )
+            return
+
+        try:
+            file_bytes = await attachment.read()
+
+            if len(file_bytes) > MAX_INPUT_BYTES:
+                await message.channel.send("File is too big!")
+                return
+
+            lua_content = file_bytes
+
+        except Exception as e:
+            print(f"Download error: {e}")
+            await message.channel.send(
+                "Failed to download your file."
+            )
+            return
+
+    else:
+        lua_text = extract_lua(content)
+
+        if lua_text is None or not lua_text.strip():
+            await message.channel.send(
+                "Invalid input!\n"
+                "Upload a Lua file or send code inside a Lua code block."
+            )
+            return
+
+        lua_content = lua_text.encode("utf-8")
+
+    if len(lua_content) > MAX_INPUT_BYTES:
+        await message.channel.send(
+            "File is too big! Maximum size is 5 MB."
         )
         return
 
+    # Generate unique filenames for each job
     job_id = uuid.uuid4().hex
-    in_name = f"{job_id}_in.lua"
-    out_name = f"{job_id}_out.lua"
-    in_path = os.path.join(OBF_DIR, in_name)
-    out_path = os.path.join(OBF_DIR, out_name)
+
+    in_path = os.path.join(
+        OBF_DIR, f"{job_id}_input.lua"
+    )
+
+    out_path = os.path.join(
+        OBF_DIR, f"{job_id}_out.lua"
+    )
 
     try:
-        await file.save(in_path)
+        # Save input file
+        with open(in_path, "wb") as f:
+            f.write(lua_content)
 
-        def run_obf():
+        # Send status message (will remain after completion)
+        await message.channel.send("Obfuscating")
+
+        def run_obfuscator():
             return subprocess.run(
-                [LUA, "cli.lua", in_name, out_name, mode_value],
+                [
+                    LUA,
+                    "cli.lua",
+                    os.path.basename(in_path),
+                    os.path.basename(out_path),
+                    mode
+                ],
                 cwd=OBF_DIR,
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT
             )
 
-        result = await asyncio.to_thread(run_obf)
+        result = await asyncio.to_thread(run_obfuscator)
 
-        if result.returncode != 0 or not os.path.exists(out_path):
-            err = (result.stderr or result.stdout or "unknown error")[-1500:]
-            await interaction.followup.send(f"❌ Failed:\n```\n{err}\n```")
-            return
+        # Check obfuscator result
+        if result.returncode != 0 or not os.path.isfile(out_path):
+            error = (
+                result.stderr or result.stdout or "Unknown error"
+            )[-1500:]
 
-        if os.path.getsize(out_path) > 8 * 1024 * 1024:
-            await interaction.followup.send(
-                "⚠️ Output exceeds 8 MB (non-boosted Discord limit)."
+            print(f"Obfuscator error:\n{error}")
+
+            await message.channel.send(
+                "There was an error while obfuscating your file."
             )
             return
 
-        status = (result.stdout or "").strip().splitlines()
-        status_msg = status[-1] if status else f"{mode_value} succeeded"
+        # Check output size
+        output_size = os.path.getsize(out_path)
 
-        await interaction.followup.send(
-            content=f"✅ {status_msg}",
-            file=discord.File(out_path, filename="output.lua")
+        if output_size == 0:
+            await message.channel.send(
+                "Obfuscator produced an empty file."
+            )
+            return
+
+        if output_size > MAX_OUTPUT_BYTES:
+            await message.channel.send(
+                "Output exceeds the 8 MB Discord upload limit."
+            )
+            return
+
+        # Generate randomized output filename
+        output_name = (
+            f"77_{random_string(secrets.randbelow(10) + 5)}.lua"
         )
 
+        # Send output separately
+        await message.channel.send(
+            f"Sending output <@{message.author.id}> (free version)",
+            file=discord.File(out_path, filename=output_name)
+        )
+
+        TimesUsed += 1
+
+        print(
+            f"Sent output to {message.author} "
+            f"({message.author.id})"
+        )
+
+        print(f"Times used: {TimesUsed}")
+
     except subprocess.TimeoutExpired:
-        await interaction.followup.send(f"❌ Timed out ({TIMEOUT}s).")
+        await message.channel.send(
+            f"Obfuscation timed out ({TIMEOUT}s)."
+        )
+
     except Exception as e:
-        await interaction.followup.send(f"❌ Internal error: `{e}`")
+        print(f"Internal error: {e}")
+
+        await message.channel.send(
+            "There was an error while obfuscating your script."
+        )
+
     finally:
-        for p in (in_path, out_path):
+        # Delete temporary files
+        for path in (in_path, out_path):
             try:
-                os.remove(p)
+                os.remove(path)
             except FileNotFoundError:
                 pass
 
 
-@client.event
-async def on_ready():
-    await tree.sync()
-    print(f"Logged in as {client.user} (id={client.user.id})")
-
-
 if __name__ == "__main__":
-    client.run(TOKEN)
+    bot.run(TOKEN)
