@@ -33,7 +33,7 @@ def random_string(length):
 
 def extract_lua(content):
     content = re.sub(
-        r"^!obf(?:fuscate)?\s*",
+        r"^!obf(?:fuscate)?\b\s*",
         "",
         content,
         count=1,
@@ -41,13 +41,18 @@ def extract_lua(content):
     )
 
     match = re.search(
-        r"```(?:lua)?\s*\n(.*?)```",
+        r"```(?:lua)?[ \t]*\r?\n(.*?)```",
         content,
         flags=re.IGNORECASE | re.DOTALL
     )
 
     if match:
         return match.group(1)
+
+    content = content.strip()
+
+    if content:
+        return content
 
     return None
 
@@ -77,12 +82,12 @@ async def on_message(message):
         await message.channel.send("No.")
         return
 
-    # Obfuscate is always the default mode
+    # Obfuscate is always enabled
     mode = "obfuscate"
 
     lua_content = None
 
-    # Get Lua source from attachment or code block
+    # Handle attachments
     if message.attachments:
         attachment = message.attachments[0]
 
@@ -92,7 +97,8 @@ async def on_message(message):
             )
             return
 
-        if not attachment.filename.lower().endswith(".lua"):
+        # Accept both Lua and TXT files
+        if not attachment.filename.lower().endswith((".lua", ".txt")):
             await message.channel.send(
                 "There was an error while obfuscating your file"
             )
@@ -111,12 +117,14 @@ async def on_message(message):
 
         except Exception as e:
             print(f"Download error: {e}")
+
             await message.channel.send(
                 "There was an error while obfuscating your file"
             )
             return
 
     else:
+        # Handle code blocks and plain Lua code
         lua_text = extract_lua(content)
 
         if lua_text is None or not lua_text.strip():
@@ -133,19 +141,20 @@ async def on_message(message):
         )
         return
 
-    # Generate unique filenames
     job_id = uuid.uuid4().hex
 
     in_path = os.path.join(
-        OBF_DIR, f"{job_id}_input.lua"
+        OBF_DIR,
+        f"{job_id}_input.lua"
     )
 
     out_path = os.path.join(
-        OBF_DIR, f"{job_id}_out.lua"
+        OBF_DIR,
+        f"{job_id}_out.lua"
     )
 
     try:
-        # Save input file
+        # Save input
         with open(in_path, "wb") as f:
             f.write(lua_content)
 
@@ -171,11 +180,15 @@ async def on_message(message):
 
         # Check obfuscator result
         if result.returncode != 0 or not os.path.isfile(out_path):
+
             error = (
                 result.stderr or result.stdout or "Unknown error"
             )[-1500:]
 
-            print(f"Obfuscator error:\n{error}")
+            print("OBFUSCATOR ERROR:")
+            print(error)
+            print("RETURN CODE:", result.returncode)
+            print("OUTPUT EXISTS:", os.path.isfile(out_path))
 
             await message.channel.send(
                 "There was an error while obfuscating your file"
@@ -186,6 +199,8 @@ async def on_message(message):
         output_size = os.path.getsize(out_path)
 
         if output_size == 0:
+            print("ERROR: Output file is empty")
+
             await message.channel.send(
                 "There was an error while obfuscating your file"
             )
@@ -197,15 +212,18 @@ async def on_message(message):
             )
             return
 
-        # Randomized output filename (same format as original C#)
+        # Random output filename
         output_name = (
             f"77_{random_string(secrets.randbelow(10) + 5)}.lua"
         )
 
-        # Send message and output file together
+        # Send output message and file together
         await message.channel.send(
             content=f"Sending output <@{message.author.id}> (free version)",
-            file=discord.File(out_path, filename=output_name)
+            file=discord.File(
+                out_path,
+                filename=output_name
+            )
         )
 
         TimesUsed += 1
@@ -215,27 +233,32 @@ async def on_message(message):
             f"({message.author.id})"
         )
 
-        print(f"Times used: {TimesUsed}")
+        print("Times used:", TimesUsed)
 
     except subprocess.TimeoutExpired:
+        print("ERROR: Obfuscation timed out")
+
         await message.channel.send(
             "There was an error while obfuscating your file"
         )
 
     except Exception as e:
-        print(f"Internal error: {e}")
+        print("INTERNAL ERROR:")
+        print(repr(e))
 
         await message.channel.send(
             "There was an error while obfuscating your file"
         )
 
     finally:
-        # Delete temporary files
+        # Remove temporary files
         for path in (in_path, out_path):
             try:
                 os.remove(path)
             except FileNotFoundError:
                 pass
+            except OSError as e:
+                print(f"Cleanup error: {e}")
 
 
 if __name__ == "__main__":
