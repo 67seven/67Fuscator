@@ -198,7 +198,7 @@ async def on_message(message):
 
         # Generate randomized output filename
         output_name = (
-            f"77_{random_string(secrets.randbelow(10) + 5)}.lua"
+            f"67_{random_string(secrets.randbelow(10) + 5)}.lua"
         )
 
         # Send output separately
