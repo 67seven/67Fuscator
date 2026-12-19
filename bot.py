@@ -94,7 +94,7 @@ async def on_message(message):
 
         if not attachment.filename.lower().endswith(".lua"):
             await message.channel.send(
-                "Please upload a valid .lua file."
+                "There was an error while obfuscating your file"
             )
             return
 
@@ -102,7 +102,9 @@ async def on_message(message):
             file_bytes = await attachment.read()
 
             if len(file_bytes) > MAX_INPUT_BYTES:
-                await message.channel.send("File is too big!")
+                await message.channel.send(
+                    "File is too big! Maximum size is 5 MB."
+                )
                 return
 
             lua_content = file_bytes
@@ -110,7 +112,7 @@ async def on_message(message):
         except Exception as e:
             print(f"Download error: {e}")
             await message.channel.send(
-                "Failed to download your file."
+                "There was an error while obfuscating your file"
             )
             return
 
@@ -119,8 +121,7 @@ async def on_message(message):
 
         if lua_text is None or not lua_text.strip():
             await message.channel.send(
-                "Invalid input!\n"
-                "Upload a Lua file or send code inside a Lua code block."
+                "There was an error while obfuscating your file"
             )
             return
 
@@ -132,7 +133,7 @@ async def on_message(message):
         )
         return
 
-    # Generate unique filenames for each job
+    # Generate unique filenames
     job_id = uuid.uuid4().hex
 
     in_path = os.path.join(
@@ -148,7 +149,7 @@ async def on_message(message):
         with open(in_path, "wb") as f:
             f.write(lua_content)
 
-        # Send status message (will remain after completion)
+        # This message stays after completion
         await message.channel.send("Obfuscating")
 
         def run_obfuscator():
@@ -177,7 +178,7 @@ async def on_message(message):
             print(f"Obfuscator error:\n{error}")
 
             await message.channel.send(
-                "There was an error while obfuscating your file."
+                "There was an error while obfuscating your file"
             )
             return
 
@@ -186,7 +187,7 @@ async def on_message(message):
 
         if output_size == 0:
             await message.channel.send(
-                "Obfuscator produced an empty file."
+                "There was an error while obfuscating your file"
             )
             return
 
@@ -196,14 +197,14 @@ async def on_message(message):
             )
             return
 
-        # Generate randomized output filename
+        # Randomized output filename (same format as original C#)
         output_name = (
-            f"67_{random_string(secrets.randbelow(10) + 5)}.lua"
+            f"77_{random_string(secrets.randbelow(10) + 5)}.lua"
         )
 
-        # Send output separately
+        # Send message and output file together
         await message.channel.send(
-            f"Sending output <@{message.author.id}> (free version)",
+            content=f"Sending output <@{message.author.id}> (free version)",
             file=discord.File(out_path, filename=output_name)
         )
 
@@ -218,14 +219,14 @@ async def on_message(message):
 
     except subprocess.TimeoutExpired:
         await message.channel.send(
-            f"Obfuscation timed out ({TIMEOUT}s)."
+            "There was an error while obfuscating your file"
         )
 
     except Exception as e:
         print(f"Internal error: {e}")
 
         await message.channel.send(
-            "There was an error while obfuscating your script."
+            "There was an error while obfuscating your file"
         )
 
     finally:
