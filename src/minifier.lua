@@ -18,8 +18,7 @@ function Minifier.Minify(src)
         local lp = p:sub(-1)
         local fn = n:sub(1, 1)
         if lp:match("[%w_]") and fn:match("[%w_]") then return true end
-        if lp:match("[%w_]") and fn == "." then return true end
-        if lp == "." and fn:match("[%w_]") then return true end
+        if lp:match("[%d]") and fn == "." then return true end
         if lp == "-" and fn == "-" then return true end
         if lp == "[" and (fn == "[" or fn == "=") then return true end
         return false
