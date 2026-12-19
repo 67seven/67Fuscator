@@ -53,20 +53,68 @@ local function lzwCompressUppercase(str)
     return table.concat(out):upper()
 end
 
-local function generateCFF(blocks, stateVar)
+local function generateCFF(blocks, stateVar, mode, obf)
     local count = #blocks
-    local lines = {}
-    lines[#lines + 1] = "local " .. stateVar .. "=0"
-    lines[#lines + 1] = "while true do"
-    for i = 1, count do
-        local cond = (i == 1) and ("if " .. stateVar .. "==0 then")
-            or ("elseif " .. stateVar .. "==" .. (i - 1) .. " then")
-        lines[#lines + 1] = cond
-        lines[#lines + 1] = blocks[i] .. ";" .. stateVar .. "=" .. i .. ";"
+    local function bxor(a, b)
+        local r, p = 0, 1
+        while a > 0 or b > 0 do
+            local ra, rb = a % 2, b % 2
+            if ra ~= rb then r = r + p end
+            a, b, p = (a - ra) / 2, (b - rb) / 2, p * 2
+        end
+        return r
     end
-    lines[#lines + 1] = "else break end"
-    lines[#lines + 1] = "end"
-    return table.concat(lines, " ")
+    local function adv(i)
+        local n = i + 1
+        if not obf then return stateVar .. "=" .. n end
+        local A, B, C, D
+        local X
+        repeat
+            A = math.random(100000, 3500000)
+            B = math.random(100000, 3500000)
+            C = math.random(100000, 3500000)
+            D = math.random(100000, 3500000)
+            X = bxor(bxor(bxor(A, B), C), D)
+        until X > n
+        local K = X - n
+        return stateVar .. "=(bi(bi(bi(" .. A .. "," .. B .. ")," .. C .. ")," .. D .. "))-" .. K
+    end
+    local function leaf(i)
+        local body = blocks[i + 1]
+        if i == count - 1 then
+            if mode == "outer" then
+                return "if " .. stateVar .. "<=" .. i .. " then " .. body .. " else break end"
+            end
+            return "if " .. stateVar .. "<=" .. i .. " then " .. adv(i) .. ";" .. body .. " else break end"
+        end
+        if mode == "outer" then return body end
+        return adv(i) .. ";" .. body
+    end
+    local function build(lo, hi)
+        if lo == hi then
+            return leaf(lo)
+        end
+        if hi - lo == 1 then
+            if lo % 2 == 0 then
+                return "if " .. stateVar .. "<=" .. lo .. " then " .. leaf(lo) .. " else " .. leaf(hi) .. " end"
+            else
+                return "if " .. stateVar .. ">" .. lo .. " then " .. leaf(hi) .. " else " .. leaf(lo) .. " end"
+            end
+        end
+        local mid = math.floor((lo + hi) / 2)
+        local flavor = (lo * 7 + hi) % 4
+        if flavor == 0 or flavor == 1 then
+            return "if " .. stateVar .. "<=" .. mid .. " then " .. build(lo, mid) .. " else " .. build(mid + 1, hi) .. " end"
+        elseif flavor == 2 then
+            return "if " .. stateVar .. ">" .. mid .. " then " .. build(mid + 1, hi) .. " else " .. build(lo, mid) .. " end"
+        else
+            return "if " .. stateVar .. ">=" .. (mid + 1) .. " then " .. build(mid + 1, hi) .. " else " .. build(lo, mid) .. " end"
+        end
+    end
+    local init = (mode == "outer") and "" or ("local " .. stateVar .. "=0 ")
+    local out = init .. "while true do " .. build(0, count - 1)
+    if mode == "outer" then out = out .. " " .. stateVar .. "=" .. stateVar .. "+1" end
+    return out .. " end"
 end
 
 local function buildDispatchTree(handlers, opVar)
@@ -237,7 +285,7 @@ function VMGen.Obfuscate(sourceCode)
         k1b = res
     end
 
-    local keyExpr = "h(" .. k1b .. "," .. k2b .. ")-" .. k3 .. "-" .. k4 .. "-" .. k5
+    local keyExpr = "bi(" .. k1b .. "," .. k2b .. ")-" .. k3 .. "-" .. k4 .. "-" .. k5
 
     local idCounter = 27
     local function nextShortIdent()
@@ -253,14 +301,16 @@ function VMGen.Obfuscate(sourceCode)
         end
     end
 
-    local v_state    = nextShortIdent()
+    nextShortIdent()
+    local v_state    = "b"
     local v_bc       = nextShortIdent()
     local v_bd       = nextShortIdent()
     local v_be       = nextShortIdent()
     local v_bf       = nextShortIdent()
     local v_bg       = nextShortIdent()
     local v_bh       = nextShortIdent()
-    local v_bi       = nextShortIdent()
+    nextShortIdent()
+    local v_bi       = "cr"
     local v_bj       = nextShortIdent()
     local v_r_state  = nextShortIdent()
     local v_bl       = nextShortIdent()
@@ -302,7 +352,7 @@ function VMGen.Obfuscate(sourceCode)
         v_bm .. "=v(g(" .. v_bc .. "," .. v_bg .. "," .. v_bg .. "+" .. v_bl .. "-1),36)",
         v_bg .. "=" .. v_bg .. "+" .. v_bl
     }
-    local bd_cff = generateCFF(bd_blocks, v_bd_st)
+    local bd_cff = generateCFF(bd_blocks, v_bd_st, nil, true)
 
     local r_blocks = {
         v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end",
@@ -326,10 +376,10 @@ function VMGen.Obfuscate(sourceCode)
         "for i=1," .. v_u16 .. "()do " .. v_pr .. "[5][i]={" .. v_u8 .. "()," .. v_u16 .. "()," .. v_u16 .. "()," .. v_u16 .. "()}p=p+1 end",
         "for i=1," .. v_u16 .. "()do " .. v_pr .. "[6][i]=" .. v_readP .. "()end"
     }
-    local rp_cff = generateCFF(rp_blocks, v_rp_st)
+    local rp_cff = generateCFF(rp_blocks, v_rp_st, nil, true)
 
     local callCommon = "local " .. v_t1 .. "=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])local " .. v_t2 .. "=" .. v_ins .. "[3]local " .. v_t3 .. "=" .. v_ins .. "[4]"
-    local callVM = "if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t," .. v_stk .. ",e," .. v_ins .. "[2]," .. v_t3 .. "," .. v_env .. "," .. v_top .. "," .. v_lupvals .. "," .. v_vararg .. "," .. v_pcount .. "," .. v_args .. "," .. v_const .. "," .. v_proto .. "," .. v_params .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i-1]=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;" .. v_stk .. "=" .. v_bc .. ";e=" .. v_t1 .. "[3]"
+    local callVM = "if cq(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then o[#o+1]={s,t," .. v_stk .. ",e," .. v_ins .. "[2]," .. v_t3 .. "," .. v_env .. "," .. v_top .. "," .. v_lupvals .. "," .. v_vararg .. "," .. v_pcount .. "," .. v_args .. "," .. v_const .. "," .. v_proto .. "," .. v_params .. "}local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]+i])end;s=" .. v_t1 .. "[2]t=1;" .. v_args .. "=" .. v_bc .. ";e=" .. v_t1 .. "[3]"
     local callC = "else local " .. v_bc .. "={}for i=1," .. v_t2 .. " do " .. v_bc .. "[i]=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]+i])end;local " .. v_bd .. "={" .. v_t1 .. "(z(" .. v_bc .. ",1," .. v_t2 .. "))}for i=1," .. v_t3 .. " do " .. v_setreg .. "(" .. v_ins .. "[2]+i-1," .. v_bd .. "[i])end end;"
 
     local retCommon = "local " .. v_t1 .. "={}for i=1," .. v_ins .. "[3]do " .. v_t1 .. "[i]=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]+i-1])end;"
@@ -342,10 +392,10 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_PREP_VARARG,     code = v_vararg .. "={};" },
         { op = ISA.OP_PREP_PCOUNT,     code = v_pcount .. "=0;" },
         { op = ISA.OP_PREP_STACK,      code = v_stk .. "={};" },
-        { op = ISA.OP_PREP_ARGS,       code = v_args .. "={};" },
+        { op = ISA.OP_PREP_ARGS,       code = v_args .. "=" .. v_args .. " or{};" },
         { op = ISA.OP_PREP_CONSTS,     code = v_const .. "=s[4];" },
         { op = ISA.OP_PREP_PROTOS,     code = v_proto .. "=s[6];" },
-        { op = ISA.OP_PREP_PARAMS,     code = v_params .. "=0;" },
+        { op = ISA.OP_PREP_PARAMS,     code = v_params .. "=" .. v_ins .. "[2];" },
         { op = ISA.OP_PREP_STACKARGS,  code = "for i=1," .. v_params .. " do " .. v_stk .. "[i-1]=" .. v_args .. "[i] end;" },
         { op = ISA.OP_PREP_VARARGSIZE, code = "for i=" .. v_params .. "+1,#" .. v_args .. " do " .. v_vararg .. "[#" .. v_vararg .. "+1]=" .. v_args .. "[i] end;" },
 
@@ -377,10 +427,10 @@ function VMGen.Obfuscate(sourceCode)
         { op = ISA.OP_JUMP,      code = "t=" .. v_ins .. "[2];" },
         { op = ISA.OP_JUMPIFNOT, code = "if not " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
         { op = ISA.OP_JUMPIF,    code = "if " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
-        { op = ISA.OP_CLOSE,     code = "local " .. v_t1 .. "=" .. v_stk .. "[" .. v_ins .. "[2]]if b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l then " .. v_stk .. "[" .. v_ins .. "[2]]=" .. v_t1 .. "[2]end;" },
+        { op = ISA.OP_CLOSE,     code = "local " .. v_t1 .. "=" .. v_stk .. "[" .. v_ins .. "[2]]if cq(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l then " .. v_stk .. "[" .. v_ins .. "[2]]=" .. v_t1 .. "[2]end;" },
         {
             op = ISA.OP_CLOSURE,
-            code = "local " .. v_t1 .. "=" .. v_proto .. "[" .. v_ins .. "[3]]local " .. v_t2 .. "={}for i=1,#" .. v_t1 .. "[3]do local " .. v_t3 .. "=" .. v_t1 .. "[3][i]if " .. v_t3 .. "[1]==1 then local " .. v_bc .. "=" .. v_stk .. "[" .. v_t3 .. "[2]]if b(" .. v_bc .. ")~='table'or " .. v_bc .. "[1]~=l then " .. v_bc .. "={l," .. v_bc .. "}" .. v_stk .. "[" .. v_t3 .. "[2]]=" .. v_bc .. " end;" .. v_t2 .. "[i]=" .. v_bc .. " else " .. v_t2 .. "[i]=e[" .. v_t3 .. "[2]]end end;" .. v_setreg .. "(" .. v_ins .. "[2],{k," .. v_t1 .. "," .. v_t2 .. "});"
+            code = "local " .. v_t1 .. "=" .. v_proto .. "[" .. v_ins .. "[3]]local " .. v_t2 .. "={}for i=1,#" .. v_t1 .. "[3]do local " .. v_t3 .. "=" .. v_t1 .. "[3][i]if " .. v_t3 .. "[1]==1 then local " .. v_bc .. "=" .. v_stk .. "[" .. v_t3 .. "[2]]if cq(" .. v_bc .. ")~='table'or " .. v_bc .. "[1]~=l then " .. v_bc .. "={l," .. v_bc .. "}" .. v_stk .. "[" .. v_t3 .. "[2]]=" .. v_bc .. " end;" .. v_t2 .. "[i]=" .. v_bc .. " else " .. v_t2 .. "[i]=e[" .. v_t3 .. "[2]]end end;" .. v_setreg .. "(" .. v_ins .. "[2],{k," .. v_t1 .. "," .. v_t2 .. "});"
         },
         { op = ISA.OP_CALL_GENERAL, code = callCommon .. callVM .. callC },
         { op = ISA.OP_CALL_B2,      code = callCommon .. callVM .. callC },
@@ -401,20 +451,26 @@ function VMGen.Obfuscate(sourceCode)
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
     local main_blocks = {
-        "y,f,g,q,j,w,m,n,z,v,u,b,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
-        "h=function(a,j)local r,v " .. h_cff .. " return v end",
+        "y,f,g,q,j,w,m,n,z,v,u,cq,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
+        "bi=function(a,j)local r,v " .. h_cff .. " return v end",
         "r=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
-        v_key .. "=" .. keyExpr .. ";ba=r(a)",
-        v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(h(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}",
-        v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
-        v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end",
-        "s=" .. v_readP .. "();o={};t=1;" .. v_stk .. "={};e={};" .. v_env .. "=w;" .. v_top .. "=-1;" .. v_lupvals .. "={};" .. v_vararg .. "={};" .. v_pcount .. "=0;" .. v_args .. "={};" .. v_const .. "=s[4];" .. v_proto .. "=s[6];" .. v_params .. "=0;" .. v_unbox .. "=function(" .. v_t1 .. ")return(b(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;" .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=" .. v_stk .. "[" .. v_t1 .. "]if b(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else " .. v_stk .. "[" .. v_t1 .. "]=" .. v_t2 .. " end end",
-        "while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end"
+        generateCFF({
+            v_key .. "=" .. keyExpr .. ";ba=r(a)",
+            v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(bi(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}"
+        }, "bb", nil, true),
+        generateCFF({
+            v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
+            v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end"
+        }, "bk", nil, true)
     }
 
-    local main_cff = "local " .. v_ca .. "," .. v_cb .. "," .. v_cc .. "," .. v_u8 .. "," .. v_u16 .. "," .. v_readP .. "," .. v_unbox .. "," .. v_setreg .. "," .. v_key .. "," .. v_env .. "," .. v_top .. "," .. v_lupvals .. "," .. v_vararg .. "," .. v_pcount .. "," .. v_stk .. "," .. v_args .. "," .. v_const .. "," .. v_proto .. "," .. v_params .. " " .. generateCFF(main_blocks, v_state)
-    local signature = "do local a=[[67Fuscator 1.6.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo=0 "
-    local rawOut = signature .. main_cff .. " end)('" .. payload .. "');end;"
+    local main_cff = generateCFF(main_blocks, v_state, "outer")
+    local factory = "local a={};local function a(b,e)local s=b;local o={};local t=1;local "
+        .. v_unbox .. "=function(" .. v_t1 .. ")return(cq(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;local "
+        .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=" .. v_stk .. "[" .. v_t1 .. "]if cq(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else " .. v_stk .. "[" .. v_t1 .. "]=" .. v_t2 .. " end end;"
+        .. "return function(...)while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end end end return a(" .. v_readP .. "(),{})();"
+    local signature = "do local a=[[67Fuscator 1.6.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,by,bz,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr=0 "
+    local rawOut = signature .. main_cff .. " " .. factory .. "end)('" .. payload .. "');end;"
 
     return Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
 end
