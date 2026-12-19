@@ -111,11 +111,7 @@ rewriteStmtList = function(body)
             if r < 6 then
                 out[#out + 1] = stmt
             else
-                if math.random(0, 1) == 0 then
-                    out[#out + 1] = wrap(stmt)
-                else
-                    out[#out + 1] = wrapRepeat(stmt)
-                end
+                out[#out + 1] = wrap(stmt)
             end
             i = i + 1
         end
