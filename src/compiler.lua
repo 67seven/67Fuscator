@@ -485,9 +485,17 @@ function BytecodeCompiler.Compile(program, ISA)
                 emit(ctx, ISA.OP_MOVE, base + 1, callBase + 1)
                 emit(ctx, ISA.OP_MOVE, base + 2, callBase + 2)
             else
-                compileExpression(ctx, it, base)
-                emit(ctx, ISA.OP_LOADNIL, base + 1)
-                emit(ctx, ISA.OP_LOADNIL, base + 2)
+                compileExpression(ctx, stmt.iterators[1], base)
+                if stmt.iterators[2] then
+                    compileExpression(ctx, stmt.iterators[2], base + 1)
+                else
+                    emit(ctx, ISA.OP_LOADNIL, base + 1)
+                end
+                if stmt.iterators[3] then
+                    compileExpression(ctx, stmt.iterators[3], base + 2)
+                else
+                    emit(ctx, ISA.OP_LOADNIL, base + 2)
+                end
             end
             enterScope(ctx)
             local regs = {}
