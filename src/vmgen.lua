@@ -613,15 +613,31 @@ function VMGen.Obfuscate(sourceCode)
         { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]]));" },
         { op = newOp(), code = "local " .. v_t1 .. "=" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])if cq(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==k then t=" .. v_ins .. "[3]end;" },
         { op = newOp(), code = "o[#o+1]={s,t," .. v_stk .. ",e," .. v_ins .. "[2]," .. v_ins .. "[3]," .. v_env .. "," .. v_top .. "," .. v_lupvals .. "," .. v_vararg .. "," .. v_pcount .. "," .. v_args .. "," .. v_const .. "," .. v_proto .. "," .. v_params .. "};" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])+" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "t=" .. v_ins .. "[2];" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])*" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "if " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])+" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "t=" .. v_ins .. "[2];" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])*" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "if " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])+" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "t=" .. v_ins .. "[2];" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])*" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "if " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])+" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "t=" .. v_ins .. "[2];" },
+        { op = newOp(), code = v_setreg .. "(" .. v_ins .. "[2]," .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[3]])*" .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[4]]));" },
+        { op = newOp(), code = "if " .. v_unbox .. "(" .. v_stk .. "[" .. v_ins .. "[2]])then t=" .. v_ins .. "[3]end;" },
     }
 
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
     local main_blocks = {
         "c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,by,bz,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr=nil",
-        "y,f,g,q,j,w,m,n,z,v,u,cq,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
-        "bi=function(a,j)local r,v " .. h_cff .. " return v end",
-        "t=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
+        "i=0 while true do if i<=0 then i=1 y,f,g,q,j,w,m,n,z,v,u,cq,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor else break end end",
+        "o=0 while true do if o<=0 then o=1 bi=function(a,j)local r,v " .. h_cff .. " return v end else break end end",
+        "x=0 while true do if x<=0 then x=1 t=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end else break end end",
         generateCFF({
             v_key .. "=" .. keyExpr .. ";ba=t(a)",
             v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(bi(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={};e=nil",
