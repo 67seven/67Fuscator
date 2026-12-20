@@ -53,7 +53,7 @@ local function lzwCompressUppercase(str)
     return table.concat(out):upper()
 end
 
-local function generateCFF(blocks, stateVar, mode, obf)
+local function generateCFF(blocks, stateVar, mode, obf, poolInit)
     local count = #blocks
     local function bxor(a, b)
         local r, p = 0, 1
@@ -67,39 +67,113 @@ local function generateCFF(blocks, stateVar, mode, obf)
     local function adv(i)
         local n = i + 1
         if not obf then return stateVar .. "=" .. n end
-        local A, B, C, D
-        local X
-        repeat
-            A = math.random(100000, 3500000)
-            B = math.random(100000, 3500000)
-            C = math.random(100000, 3500000)
-            D = math.random(100000, 3500000)
-            X = bxor(bxor(bxor(A, B), C), D)
-        until X > n
-        local K = X - n
-        return stateVar .. "=(bi(bi(bi(" .. A .. "," .. B .. ")," .. C .. ")," .. D .. "))-" .. K
+        local function rnd() return math.random(100000, 3500000) end
+        local function chainStr(ops)
+            local s = "bi(" .. ops[1] .. "," .. ops[2] .. ")"
+            for k = 3, #ops do s = "bi(" .. s .. "," .. ops[k] .. ")" end
+            return s
+        end
+        local function foldOf(ops)
+            local x = ops[1]
+            for k = 2, #ops do x = bxor(x, ops[k]) end
+            return x
+        end
+        local v = math.random(1, 5)
+        if v == 1 then
+            local depth = math.random(4, 5)
+            local ops = {}
+            local X
+            repeat
+                for k = 1, depth do ops[k] = rnd() end
+                X = foldOf(ops)
+            until X > n
+            local K = X - n
+            local decoy = (math.random(0, 2) == 0) and " bf=y" or ""
+            if math.random(0, 2) ~= 0 then
+                return stateVar .. "=(" .. chainStr(ops) .. ")-" .. K .. decoy
+            end
+            return stateVar .. "=" .. chainStr(ops) .. "-" .. K .. decoy
+        elseif v == 2 then
+            local depth = math.random(4, 5)
+            local ops = {}
+            local x
+            repeat
+                for k = 1, depth - 1 do ops[k] = rnd() end
+                x = ops[1]
+                for k = 2, depth - 1 do x = bxor(x, ops[k]) end
+                ops[depth] = bxor(n, x)
+            until ops[depth] >= 100000
+            if math.random(0, 1) == 0 then
+                return stateVar .. "=(" .. chainStr(ops) .. ")"
+            end
+            return stateVar .. "=" .. chainStr(ops)
+        elseif v == 3 then
+            local A, B, C, D, E
+            repeat
+                A = math.random(200000, 3500000)
+                B = math.random(100000, A - 1)
+                C = rnd()
+                D = rnd()
+                E = bxor(n, bxor(bxor(A - B, C), D))
+            until E >= 100000
+            local ops = { "(" .. A .. ")-" .. B, C, D, E }
+            if math.random(0, 1) == 0 then
+                return stateVar .. "=(" .. chainStr(ops) .. ")"
+            end
+            return stateVar .. "=" .. chainStr(ops)
+        elseif v == 4 then
+            local ops = { rnd(), rnd(), rnd(), rnd() }
+            local X = foldOf(ops)
+            local K1 = math.random(1, 100000)
+            local K2 = math.random(1, 100000)
+            while X - n - K1 - K2 <= 0 do
+                ops = { rnd(), rnd(), rnd(), rnd() }
+                X = foldOf(ops)
+            end
+            local K3 = X - n - K1 - K2
+            return stateVar .. "=(((" .. chainStr(ops) .. ")-" .. K1 .. ")-" .. K2 .. ")-" .. K3
+        else
+            local ops = { rnd(), rnd(), rnd(), rnd() }
+            local X = foldOf(ops)
+            local K1 = math.random(1, 100000)
+            while X - n - K1 <= 0 do
+                ops = { rnd(), rnd(), rnd(), rnd() }
+                X = foldOf(ops)
+            end
+            local K2 = X - n - K1
+            return stateVar .. "=((" .. chainStr(ops) .. ")-" .. K1 .. ")-" .. K2
+        end
     end
     local function leaf(i)
         local body = blocks[i + 1]
         if i == count - 1 then
             if mode == "outer" then
-                return "if " .. stateVar .. "<=" .. i .. " then " .. body .. " else break end"
+                return "if " .. stateVar .. "<=" .. i .. " then " .. body .. " else if true then break end end"
             end
-            return "if " .. stateVar .. "<=" .. i .. " then " .. adv(i) .. ";" .. body .. " else break end"
+            return "if " .. stateVar .. "<=" .. i .. " then " .. adv(i) .. " " .. body .. " else break end"
         end
         if mode == "outer" then return body end
-        return adv(i) .. ";" .. body
+        return adv(i) .. " " .. body
     end
     local function build(lo, hi)
         if lo == hi then
             return leaf(lo)
         end
         if hi - lo == 1 then
+            if mode ~= "outer" and hi == count - 1 and math.random(0, 2) == 0 then
+                return "if " .. stateVar .. "==" .. lo .. " then " .. leaf(lo) .. " else " .. leaf(hi) .. " end"
+            end
             if lo % 2 == 0 then
                 return "if " .. stateVar .. "<=" .. lo .. " then " .. leaf(lo) .. " else " .. leaf(hi) .. " end"
             else
                 return "if " .. stateVar .. ">" .. lo .. " then " .. leaf(hi) .. " else " .. leaf(lo) .. " end"
             end
+        end
+        if hi - lo <= 3 and (lo == 0 and hi == 2 or math.random(0, 1) == 0) then
+            if hi == count - 1 and math.random(0, 2) == 0 then
+                return "if " .. stateVar .. ">=" .. hi .. " then " .. leaf(hi) .. " else " .. build(lo, hi - 1) .. " end"
+            end
+            return "if " .. stateVar .. "<=" .. lo .. " then " .. leaf(lo) .. " else " .. build(lo + 1, hi) .. " end"
         end
         local mid = math.floor((lo + hi) / 2)
         local flavor = (lo * 7 + hi) % 4
@@ -111,10 +185,19 @@ local function generateCFF(blocks, stateVar, mode, obf)
             return "if " .. stateVar .. ">=" .. (mid + 1) .. " then " .. build(mid + 1, hi) .. " else " .. build(lo, mid) .. " end"
         end
     end
-    local init = (mode == "outer") and "" or ("local " .. stateVar .. "=0 ")
-    local out = init .. "while true do " .. build(0, count - 1)
-    if mode == "outer" then out = out .. " " .. stateVar .. "=" .. stateVar .. "+1" end
-    return out .. " end"
+    local out
+    if mode == "outer" then
+        out = "while true do if " .. stateVar .. "<=" .. count .. " then " .. build(0, count - 1) .. " end " .. stateVar .. "=" .. stateVar .. "+1 end"
+    else
+        local init
+        if poolInit then
+            init = stateVar .. "=0 "
+        else
+            init = "local " .. stateVar .. "=0 "
+        end
+        out = init .. "while true do " .. build(0, count - 1) .. " end"
+    end
+    return out
 end
 
 local function buildDispatchTree(handlers, opVar)
@@ -451,17 +534,18 @@ function VMGen.Obfuscate(sourceCode)
     local dispatchTree = buildDispatchTree(handlers, v_op)
 
     local main_blocks = {
+        "c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,by,bz,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr=nil",
         "y,f,g,q,j,w,m,n,z,v,u,cq,c,d=string.byte,string.char,string.sub,table.concat,math.ldexp,(getfenv and getfenv())or _ENV or _G,setmetatable,select,unpack or table.unpack,tonumber,next,type,tostring,math.floor",
         "bi=function(a,j)local r,v " .. h_cff .. " return v end",
         "r=function(" .. v_bc .. ")local " .. v_bf .. "," .. v_bj .. "," .. v_be .. "='','',{} " .. v_bi .. "={} " .. v_bh .. "=256 for i=0," .. v_bh .. "-1 do " .. v_bi .. "[i]=f(i)end " .. v_bg .. "=1 " .. v_bd .. "=function()local " .. v_bl .. "," .. v_bm .. " " .. bd_cff .. " return " .. v_bm .. " end " .. v_bf .. "=f(" .. v_bd .. "()) " .. v_be .. "[1]=" .. v_bf .. " while " .. v_bg .. "<=#" .. v_bc .. " do local " .. v_bn .. "=" .. v_bd .. "() if not " .. v_bn .. " then break end if " .. v_bi .. "[" .. v_bn .. "] then " .. v_bj .. "=" .. v_bi .. "[" .. v_bn .. "] else " .. v_bj .. "=" .. v_bf .. "..g(" .. v_bf .. ",1,1) end;" .. v_be .. "[#" .. v_be .. "+1]=" .. v_bj .. ";" .. v_bi .. "[" .. v_bh .. "]=" .. v_bf .. "..g(" .. v_bj .. ",1,1);" .. v_bh .. "=" .. v_bh .. "+1;" .. v_bf .. "=" .. v_bj .. " end return q(" .. v_be .. ") end",
         generateCFF({
             v_key .. "=" .. keyExpr .. ";ba=r(a)",
-            v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(bi(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={}"
-        }, "bb", nil, true),
+            v_ca .. "=" .. v_key .. ";" .. v_cb .. "={}for i=1,#ba do " .. v_cb .. "[i]=f(bi(y(ba,i,i)," .. v_ca .. "))end;" .. v_cc .. "=q(" .. v_cb .. ");p=1;k={};l={};e=nil"
+        }, "bb", nil, math.random(0, 1) == 0, true),
         generateCFF({
             v_u8 .. "=function()local " .. v_t1 .. "=y(" .. v_cc .. ",p)or 0;p=p+1 return " .. v_t1 .. " end;" .. v_u16 .. "=function()local " .. v_t1 .. "," .. v_t2 .. "=y(" .. v_cc .. ",p)or 0,y(" .. v_cc .. ",p+1)or 0;p=p+2 return " .. v_t1 .. "*256+" .. v_t2 .. " end",
-            v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end"
-        }, "bk", nil, true)
+            v_readP .. "=function()local " .. v_pr .. " " .. rp_cff .. " return " .. v_pr .. " end;bd,bh=nil"
+        }, "bk", nil, math.random(0, 1) == 0, true)
     }
 
     local main_cff = generateCFF(main_blocks, v_state, "outer")
@@ -469,7 +553,7 @@ function VMGen.Obfuscate(sourceCode)
         .. v_unbox .. "=function(" .. v_t1 .. ")return(cq(" .. v_t1 .. ")=='table'and " .. v_t1 .. "[1]==l)and " .. v_t1 .. "[2]or " .. v_t1 .. " end;local "
         .. v_setreg .. "=function(" .. v_t1 .. "," .. v_t2 .. ")local " .. v_t3 .. "=" .. v_stk .. "[" .. v_t1 .. "]if cq(" .. v_t3 .. ")=='table'and " .. v_t3 .. "[1]==l then " .. v_t3 .. "[2]=" .. v_t2 .. " else " .. v_stk .. "[" .. v_t1 .. "]=" .. v_t2 .. " end end;"
         .. "return function(...)while true do local " .. v_ins .. "=s[5][t]if not " .. v_ins .. " then break end;t=t+1;local " .. v_op .. "=" .. v_ins .. "[1]" .. dispatchTree .. " end end end return a(" .. v_readP .. "(),{})();"
-    local signature = "do local a=[[67fuscator 0.6.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,by,bz,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr=0 "
+    local signature = "do local a=[[67Fuscator 1.6.0]];return(function(a)local b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,ba,bb,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,by,bz,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr=0 "
     local rawOut = signature .. main_cff .. " " .. factory .. "end)('" .. payload .. "');end;"
 
     return Minifier.Minify(rawOut), #tokens - 1, #rootProto.code
